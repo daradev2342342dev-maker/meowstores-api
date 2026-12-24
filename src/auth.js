@@ -32,7 +32,7 @@ export function authRoutes(api) {
       .min(10)
       .refine((p) => Buffer.byteLength(p) <= 72),
   })
-  api.post("/staff/login", throttle, async (req, res) => {
+  api.post(["/staff/login", "/login"], throttle, async (req, res) => {
     const input = credentials.parse(req.body)
     let id
     if (local) {

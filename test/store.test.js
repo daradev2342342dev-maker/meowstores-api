@@ -171,6 +171,14 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
       : null
   }
   const body = { email: "owner@example.test", password: "staffpassword" }
+  assert.deepEqual(await call("supabase"), { database: "local", connected: false })
+  assert.equal((await call("login")).method, "POST")
+  for (const path of ["login", "admin"]) {
+    const nav = await fetch(origin + "/api/" + path, {headers:{accept:"text/html"}, redirect:"manual"})
+    assert.equal(nav.status, 302)
+    assert.equal(nav.headers.get("location"), "/admin")
+  }
+  await call("admin", "GET", null, null, 401)
   await call("auth/register", "POST", body, null, 404)
   await call("auth/login", "POST", body, null, 404)
   await call("admin/dashboard", "GET", null, null, 401)
@@ -184,7 +192,12 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
     await bcrypt.hash(body.password, 10),
   )
   await call("staff/login", "POST", body, null, 403)
+  await call("login", "POST", body, null, 403)
   await q("update profiles set role='admin' where id=$1", id)
+  const login = await call("login", "POST", body)
+  assert.equal((await call("admin", "GET", null, login.token)).role, "admin")
+  await call("staff/logout", "POST", {}, login.token, 204)
+  await call("admin", "GET", null, login.token, 401)
   const a = await call("staff/login", "POST", body)
   const secret = "a".repeat(64),
     guest = { "x-guest-key": secret },

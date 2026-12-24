@@ -108,6 +108,37 @@ async function paymentEntry(req, res) {
 }
 app.get("/payment", paymentEntry)
 router.get("/payment", paymentEntry)
+// Browser navigation goes to the existing storefront. API clients get the login contract.
+const adminPage = home ? new URL("/admin", home).href : "/admin"
+function loginInfo(req, res) {
+  res.set("Cache-Control", "no-store")
+  if (req.accepts(["json", "html"]) === "html" &&
+      (req.baseUrl || (home && new URL(home).host !== req.get("host")?.toLowerCase())))
+    return res.redirect(302, adminPage)
+  res.json({
+    role: "admin",
+    method: "POST",
+    endpoint: "/api/login",
+    fields: ["email", "password"],
+    storefrontPath: "/admin",
+    ...(home ? { loginPage: adminPage } : {}),
+  })
+}
+app.get(["/admin", "/admin/login"], loginInfo)
+router.get("/login", loginInfo)
+router.get("/admin", (req, res, next) => {
+  if (req.accepts(["json", "html"]) === "html") return loginInfo(req, res)
+  next()
+}, loginRequired, (req, res) => res.json({ role: req.user.role }))
+router.get("/supabase", async (req, res) => {
+  if (local) return res.json({ database: "local", connected: false })
+  try {
+    await q("select id from products limit 1")
+    res.json({ database: "supabase", connected: true })
+  } catch {
+    res.status(503).json({ database: "supabase", connected: false })
+  }
+})
 authRoutes(router)
 const catalog = "select *,round(price*(100-discount)/100,2) total from products"
 router.get("/products", async (req, res) =>
