@@ -114,13 +114,14 @@ export async function deliverNotification(chat, post) {
   const [n] = await claimNotification(q, [chat])
   if (!n) return
   const r = await post(n.chat_id, format(n)).catch(() => null)
-  if (r?.ok && r.result?.message_id && String(r.result.chat?.id) === n.chat_id)
+  if (r?.ok && r.result?.message_id && String(r.result.chat?.id) === n.chat_id) {
     await q(
       "update telegram_notifications set status='sent',message_id=$1,sent_at=now() where id=$2",
       String(r.result.message_id),
       n.id,
     )
-  else
+    console.info("[TELEGRAM] Notification sent")
+  } else
     await q(
       "update telegram_notifications set status=$1,retry_count=retry_count+1,next_try=now()+$2::int*interval '1 second' where id=$3",
       r?.ok === false

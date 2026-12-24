@@ -314,7 +314,15 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   const auth = { "x-order-code": saved.access_code }
   const again = await submit(order, 201)
   assert.notEqual(saved.access_code, again.access_code)
-  await call("orders/track", "POST", { order_number: saved.order_number, access_code: saved.access_code }, null, 404, auth)
+  const lookup = { order_number: saved.order_number }
+  await call("orders/track", "POST", lookup, null, 403)
+  await call("orders/track", "POST", lookup, null, 404, {"x-order-code":again.access_code})
+  assert.deepEqual(await call("orders/track", "POST", lookup, null, 200, auth), {id:saved.id})
+  await call("orders/"+saved.id+"/status", "GET", null, null, 403)
+  await call("orders/"+again.id+"/status", "GET", null, null, 404, auth)
+  const summary = await call("orders/"+saved.id+"/status", "GET", null, null, 200, auth)
+  assert.equal(summary.order_status,"PENDING")
+  assert.equal(summary.payment_status,"PENDING")
   await call("orders/" + saved.id, "GET", null, null, 200, auth)
   await call("orders/" + saved.id, "GET", null, null, 404, guest)
   await call("orders/" + again.id, "GET", null, null, 404, auth)

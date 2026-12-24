@@ -235,6 +235,17 @@ router.use(
     next()
   },
 )
+// Resolve a human-readable receipt number only with its matching private code.
+router.post("/orders/track", rateLimit({windowMs:60000, limit:12}), async (req, res) => {
+  const number = z.string().trim().toUpperCase().regex(/^RBX\d+$/).max(32).parse(req.body?.order_number)
+  ensure(req.get("x-order-code") && !req.get("x-checkout-token"), "Private order code required.", 403)
+  const [order] = await q(
+    "select id from orders where order_number=$1 and access_code_hash=$2",
+    number, req.guest,
+  )
+  ensure(order, "Order number and access code do not match.", 404)
+  res.json({id:order.id})
+})
 router.post("/orders/:id/access-code", async (req, res) => {
   const id = z.uuid().parse(req.params.id)
   const order = await owned(req, id)
@@ -258,11 +269,14 @@ router.post("/orders/:id/access-code", async (req, res) => {
   res.json({ access_code: code })
 })
 router.post("/orders", limitLookup, async (req, res) => {
-  if (!enabled && !(local && providerName === "ABA PAYWAY"))
+  if (!enabled && !(local && providerName === "ABA PAYWAY")) {
+    console.warn("[ORDER] Checkout blocked", availability("open"))
     return res.status(503).json({
       code: "CHECKOUT_UNAVAILABLE",
+      checkoutState: availability("open"),
       error: "Payments are temporarily unavailable. No order was created.",
     })
+  }
   const {
     product_id,
     total,
@@ -286,6 +300,7 @@ router.post("/orders", limitLookup, async (req, res) => {
     ? createHmac("sha256", key).update("guest-order-v1:" + requestKey).digest("hex")
     : randomBytes(32).toString("hex")
   const code = resumeToken ? checkoutCode(resumeToken) : issueCode()
+  console.info("[ORDER] Creating order")
   const order = await tx(async (t) => {
     const [s] = await t(
       "select * from website_settings where setting_key='store' for share",
@@ -320,18 +335,27 @@ router.post("/orders", limitLookup, async (req, res) => {
         digest(code), product_id, user.id, p.total, p.robux_amount,
       )
       ensure(existing, "Checkout details changed. Check your package and account.", 409)
-      return existing
+      const [attempt] = await t("select id from payments where order_id=$1 and current_attempt", existing.id)
+      ensure(attempt, "Saved order has no active payment. Contact support.", 409)
+      return { ...existing, reused: true }
     }
-    await t(
-      "insert into payments(order_id,transaction_id,amount,merchant_id,provider) values($1,$2,$3,$4,$5)",
+    ensure(o.id && o.order_number, "Order reference was not generated.", 500)
+    const [attempt] = await t(
+      "insert into payments(order_id,transaction_id,amount,merchant_id,provider) values($1,$2,$3,$4,$5) returning id",
       o.id,
       o.order_number,
       p.total,
       providerName === "CUTLUY" ? null : env.ABA_MERCHANT_ID || null,
       providerName,
     )
+    ensure(attempt?.id, "Payment attempt was not saved.", 500)
     return o
   })
+  if (order.reused) console.info("[ORDER] Recovered existing checkout")
+  else {
+    console.info(local ? "[ORDER] Local insert successful" : "[ORDER] Supabase insert successful")
+    console.info("[ORDER] Order ID generated")
+  }
   res
     .status(201)
     .json(
@@ -350,6 +374,8 @@ async function owned(req, id = req.params.id, missingStatus = 404) {
   ensure(o, "Order not found", missingStatus)
   return {
     ...o,
+    delivery_status: ["PAID","PENDING PAYMENT"].includes(o.order_status) ? "PENDING"
+      : o.order_status === "REFUNDED" ? "CANCELLED" : o.order_status,
     payment_available: o.provider === "CUTLUY" ? cutLuyEnabled : true,
   }
 }
@@ -462,7 +488,7 @@ router.get("/payments/cutluy/status/:paymentId", async (req, res) => {
   }
   res.json({...row, status: row.payment_status})
 })
-router.get("/payments/:id/status", async (req, res) => {
+router.get(["/payments/:id/status", "/orders/:id/status"], async (req, res) => {
   const o = await owned(req)
   if (
     (o.provider === "CUTLUY" ? verifyCutLuy : abaEnabled) &&
@@ -470,7 +496,13 @@ router.get("/payments/:id/status", async (req, res) => {
     o.payment_status === "PENDING"
   )
     await reconcile(o.transaction_id)
-  res.json(await owned(req))
+  const current = await owned(req)
+  if (req.path.startsWith("/orders/")) {
+    current.order_status = current.delivery_status
+    if (current.payment_status === "PENDING" && current.scanned_at)
+      current.payment_status = "SCANNED"
+  }
+  res.json(current)
 })
 router.get("/tickets", async (req, res) =>
   res.json(
@@ -524,7 +556,17 @@ app.use((err, req, res, next) => {
       : err.code === "23505"
         ? 409
         : err.status || 500)
-  if (status >= 500) console.error(req.method, req.path, err.code || err.name)
+  if (status >= 500) console.error("[API]", req.method, req.route?.path || "request", status, err.code || err.name)
+  if (!err.http && req.method === "POST" && req.route?.path === "/orders" && status >= 500) {
+    const reason = {
+      "42501": "Order storage denied the write. Contact support.",
+      "23503": "The selected package is no longer available.",
+      "42703": "The order database needs an update. Contact support.",
+      "42P01": "The order database needs an update. Contact support.",
+    }[err.code]
+    return res.status(status).json({code:"ORDER_WRITE_FAILED", error: reason ||
+      "Could not confirm the order. Retry this checkout to recover it."})
+  }
   res.status(status).json({
     error: err.http
       ? err.message

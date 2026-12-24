@@ -147,6 +147,7 @@ async function call(path, options = {}) {
 }
 export async function createCutLuy(t, p, username) {
   if (p.external_id) return
+  console.info("[PAYMENT] Creating CutLuy payment")
   const data = await call("", {
     method: "POST",
     body: JSON.stringify({
@@ -172,8 +173,9 @@ export async function createCutLuy(t, p, username) {
       "Missing CutLuy QR.",
       502,
     )
-  await t(
-    "update payments set external_id=$1,checkout_url=$2,qr=$3,requested_at=now(),expires_at=$4,scanned_at=case when $5 then now() end where id=$6",
+  if (status === "pending") console.info("[KHQR] QR string received")
+  const [saved] = await t(
+    "update payments set external_id=$1,checkout_url=$2,qr=$3,requested_at=now(),expires_at=$4,scanned_at=case when $5 then now() end where id=$6 returning id",
     data.id,
     checkout,
     status === "pending" ? data.qr_string : null,
@@ -181,6 +183,7 @@ export async function createCutLuy(t, p, username) {
     status === "scanned",
     p.id,
   )
+  ensure(saved?.id === p.id, "Could not save the payment session. Retry this order.", 503)
 }
 export async function cutLuyStatus(p, localLookup = false) {
   ensure(validId(p.external_id), "Missing CutLuy payment reference.", 409)
@@ -248,6 +251,7 @@ export async function cutLuyCard(id) {
 export let lastSignedEventAt = null
 export function cutLuyWebhook(reconcile) {
   return async (req, res) => {
+    console.info("[WEBHOOK] Callback received")
     ensure(
       signed(
         req.body,
@@ -257,6 +261,7 @@ export function cutLuyWebhook(reconcile) {
       "Invalid signature",
       401,
     )
+    console.info("[WEBHOOK] Signature verified")
     let event
     try {
       event = JSON.parse(req.body.toString("utf8"))

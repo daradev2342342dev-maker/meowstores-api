@@ -235,6 +235,7 @@ export async function createCutLuySession(guest, id, expected) {
     return p
   })
   if (payment.external_id) await reconcile(payment.transaction_id, true)
+  else console.info("[PAYMENT] Payment created")
   return cutLuyCard(payment.id)
 }
 export async function createQR(guest, id, expected) {
@@ -383,7 +384,7 @@ export async function reconcile(number, force = false) {
   if (status !== "PENDING") await applyStatus(p, status)
 }
 async function applyStatus(payment, status) {
-  await tx(async (t) => {
+  const changed = await tx(async (t) => {
     const [o] = await t(
       "select * from orders where id=$1 for update",
       payment.order_id,
@@ -445,7 +446,12 @@ async function applyStatus(payment, status) {
           o.id,
           chat,
         )
+    return true
   })
+  if (changed) {
+    if (status === "PAID") console.info("[PAYMENT] Payment verified")
+    console.info("[DATABASE] Order updated", status)
+  }
 }
 export function closedByPayway(response, p, merchant) {
   const s = response?.status
