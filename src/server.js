@@ -369,9 +369,9 @@ router.post("/orders", limitLookup, requireCheckout, async (req, res) => {
         digest(code), product_id, user.id, p.total, p.robux_amount,
       )
       ensure(existing, "Checkout details changed. Check your package and account.", 409)
-      const [attempt] = await t("select id from payments where order_id=$1 and current_attempt", existing.id)
+      const [attempt] = await t("select provider,transaction_id from payments where order_id=$1 and current_attempt", existing.id)
       ensure(attempt, "Saved order has no active payment. Contact support.", 409)
-      return { ...existing, reused: true }
+      return { ...existing, ...attempt, reused: true }
     }
     ensure(o.id && o.order_number, "Order reference was not generated.", 500)
     const [attempt] = await t(
@@ -383,7 +383,7 @@ router.post("/orders", limitLookup, requireCheckout, async (req, res) => {
       providerName,
     )
     ensure(attempt?.id, "Payment attempt was not saved.", 500)
-    return o
+    return { ...o, provider: providerName, transaction_id: o.order_number }
   })
   if (order.reused) console.info("[ORDER] Recovered existing checkout")
   else {

@@ -349,6 +349,10 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   const retryHeaders = {...guest, "Idempotency-Key":"c".repeat(64)}
   const again = await call("orders","POST",order,null,201,retryHeaders)
   const recovered = await call("orders","POST",order,null,201,retryHeaders)
+  assert.equal(again.transaction_id,again.order_number)
+  assert.equal(again.provider,"ABA PAYWAY")
+  assert.equal(recovered.transaction_id,again.transaction_id)
+  assert.equal(recovered.provider,again.provider)
   assert.equal(recovered.id,again.id)
   assert.equal(recovered.access_code,again.access_code)
   assert.equal(recovered.reused,true)
