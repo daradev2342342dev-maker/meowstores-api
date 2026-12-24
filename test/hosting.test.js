@@ -20,3 +20,18 @@ test("Only a single HTTPS storefront origin enables production CORS", () => {
   assert.equal(storefrontOrigin(" https://Shop.example:443/ "), "https://shop.example")
   assert.equal(storefrontOrigin("https://shop.example:8443"), "https://shop.example:8443")
 })
+
+test("Render initializes the Supabase client with an empty FRONTEND_URL", () => {
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e",
+    "const db = await import('./src/db.js'); await db.close(); if (db.local || db.env.NODE_ENV !== 'production') process.exit(1)"
+  ], {
+    env: {
+      ...process.env, RENDER: "true", NODE_ENV: "development", FRONTEND_URL: "",
+      DATABASE_URL: "postgres://localhost/store_test", DATABASE_CA: "",
+      JWT_SECRET: "x".repeat(48), SUPABASE_URL: "https://store.example",
+      SUPABASE_SERVICE_ROLE_KEY: "test-only",
+    },
+    encoding: "utf8", timeout: 10000,
+  })
+  assert.equal(child.status, 0)
+})

@@ -43,8 +43,13 @@ const storefront = storefrontOrigin(env.FRONTEND_URL)
 const origins = env.NODE_ENV === "development"
   ? [...devOrigins, env.FRONTEND_URL].filter(Boolean)
   : storefront ? [storefront] : []
-if (env.NODE_ENV === "production" && !storefront)
-  console.warn("Same-origin only. Set FRONTEND_URL to the HTTPS storefront origin for cross-origin access.")
+if (env.NODE_ENV === "production") {
+  const revision = /^[a-f0-9]{40}$/i.test(env.RENDER_GIT_COMMIT || "")
+    ? env.RENDER_GIT_COMMIT.slice(0, 7) : "unknown"
+  console.info("Meow Store API build", revision, storefront ? "storefront CORS enabled" : "same-origin only")
+  if (!storefront && env.FRONTEND_URL?.trim())
+    console.warn("Invalid FRONTEND_URL ignored. Cross-origin browser access disabled.")
+}
 app.use(helmet(), cors({ origin: origins.length ? origins : false }))
 // A webhook-only HTTPS reverse proxy may forward the signed raw request.
 // Every storefront and admin route stays behind the loopback restriction.
