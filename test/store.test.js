@@ -13,6 +13,8 @@ process.env.TELEGRAM_ADMIN_IDS = "123"
 process.env.TELEGRAM_BOT_TOKEN = ""
 process.env.CUTLUY_API_KEY = ""
 process.env.CUTLUY_WEBHOOK_SECRET = ""
+process.env.CUTLUY_WEBHOOK_MODE = "express"
+process.env.PUBLIC_API_URL = "https://api.example.test"
 const { app } = await import("../src/server.js")
 const { q, close, canDeliver, khqrSchemaReady } = await import("../src/db.js")
 const {
@@ -221,6 +223,8 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   const health = await get("admin/system/health")
   assert.equal(health.cutluy.status,"NOT_CONFIGURED")
   assert.equal(health.cutluyWebhook.status,"NOT_CONFIGURED")
+  assert.equal(health.cutluyWebhook.endpoint,"https://api.example.test/api/webhooks/cutluy")
+  assert.equal(health.cutluyWebhook.lastSignedEventAt,null)
   assert.equal(health.database.status,"HEALTHY")
   assert.equal(health.telegram.status,"NOT_CONNECTED")
   assert.equal(health.supabase.status,"ERROR")

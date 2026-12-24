@@ -8,6 +8,7 @@ import {
   providerName,
   reconcile,
 } from "../payments/aba.js"
+import { lastSignedEventAt } from "../payments/cutluy.js"
 import { cutLuyEndpoint } from "../payments/webhook-url.js"
 import { connection } from "../telegram/connection.js"
 
@@ -161,7 +162,11 @@ async function inspect(force) {
     supabase: sb,
     database: db,
     cutluy: cut,
-    cutluyWebhook: { ...webhook, lastEventAt: db.lastEventAt || null },
+    cutluyWebhook: {
+      ...webhook,
+      endpoint: cutLuyEndpoint(env) || null,
+      lastEventAt: db.lastEventAt || null,
+    },
     abaPayway: aba(),
     telegram: tg,
   }
@@ -233,7 +238,11 @@ export function systemRoutes(admin) {
   admin.get("/system/health", async (req,res)=>{
     const report=await health(req.query.refresh==="1")
     const payments=await paymentReport()
-    res.json({...report,checkout:payments.available,payments})
+    // Delivery evidence must be fresh even when provider health probes are cached.
+    const cutluyWebhook = env.CUTLUY_WEBHOOK_MODE === "supabase"
+      ? report.cutluyWebhook
+      : { ...report.cutluyWebhook, lastSignedEventAt }
+    res.set("Cache-Control","private, no-store").json({...report,cutluyWebhook,checkout:payments.available,payments})
   })
   admin.post(
     "/system/verify-cutluy",
