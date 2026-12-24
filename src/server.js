@@ -190,6 +190,31 @@ router.get("/reviews", async (req, res) =>
     ),
   ),
 )
+// A browser navigation cannot attach the dashboard's bearer token. Never run
+// verification on GET or accept credentials from query strings.
+router.get(["/admin/system/health", "/admin/system/verify-cutluy", "/admin/telegram/status"], (req,res,next)=>{
+  if (req.get("authorization") || req.accepts(["json","html"]) !== "html") return next()
+  const path = req.path.endsWith("/telegram/status") ? "/admin/telegram" : "/admin"
+  if (home) return res.redirect(303, new URL(path, home).href)
+  res.status(401).type("html").send(
+    '<!doctype html><meta name="viewport" content="width=device-width"><title>Meow Store | Admin</title>' +
+    '<h1>Meow Store admin</h1><p>Open <strong>' + path + '</strong> on the storefront and sign in there. ' +
+    'Use Verify CutLuy API now in System health to run the payment check.</p>' +
+    '<p>API clients must send a staff bearer token from POST /api/staff/login.</p>')
+})
+router.get("/payments/cutluy/status/:paymentId", (req,res,next)=>{
+  if (req.get("x-checkout-token") || req.get("x-order-code") || req.get("x-guest-key") ||
+      req.accepts(["json","html"]) !== "html") return next()
+  if (home) {
+    const page = new URL("/payment-status",home)
+    if (/^[A-Za-z0-9_-]{1,160}$/.test(req.params.paymentId))
+      page.searchParams.set("payment_id",req.params.paymentId)
+    return res.redirect(303,page.href)
+  }
+  res.status(403).type("html").send(
+    '<!doctype html><meta name="viewport" content="width=device-width"><title>Meow Store | Payment</title>' +
+    '<h1>Check payment</h1><p>Use Check payment in the original checkout, or open <strong>/payment-status</strong> on the storefront with your payment ID and private access code.</p>')
+})
 router.use("/admin", loginRequired, admin)
 router.post(["/roblox/check-username", "/lookup"], limitLookup, checkUsername)
 function issueCode() {
@@ -231,6 +256,8 @@ router.use(
       req.guest = digest(code)
     else {
       const secret = req.get("x-guest-key")
+      if (!secret && req.baseUrl.endsWith("/payments") && req.path.startsWith("/cutluy/status/"))
+        return res.status(403).json({code:"ORDER_ACCESS_REQUIRED", error:"Send X-Checkout-Token from order creation or X-Order-Code from the receipt.", storefrontPath:"/payment-status"})
       ensure(
         /^[0-9a-f]{64}$/.test(secret || ""),
         "Open the original checkout tab to access this order.",

@@ -15,6 +15,7 @@ process.env.CUTLUY_API_KEY = ""
 process.env.CUTLUY_WEBHOOK_SECRET = ""
 process.env.CUTLUY_WEBHOOK_MODE = "express"
 process.env.PUBLIC_API_URL = "https://api.example.test"
+process.env.FRONTEND_URL = ""
 const { app } = await import("../src/server.js")
 const { q, close, canDeliver, khqrSchemaReady } = await import("../src/db.js")
 const {
@@ -147,6 +148,20 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
     assert.equal(info.products, "/api/products")
   }
   assert.equal((await fetch(origin + "/api/payment?id=invalid")).status, 400)
+  for (const [path,status,screen] of [
+    ["admin/system/health",401,"/admin"],
+    ["admin/system/verify-cutluy",401,"/admin"],
+    ["admin/telegram/status",401,"/admin/telegram"],
+    ["payments/cutluy/status/example",403,"/payment-status"],
+  ]) {
+    const url = origin + "/api/" + path
+    const page = await fetch(url,{headers:{Accept:"text/html"}})
+    assert.equal(page.status,status)
+    assert.ok((await page.text()).includes(screen))
+    const denied = await fetch(url,{method:path.endsWith("verify-cutluy")?"POST":"GET"})
+    assert.equal(denied.status,status)
+    assert.equal((await denied.json()).code,status===401?"STAFF_SESSION_REQUIRED":"ORDER_ACCESS_REQUIRED")
+  }
   const protectedUrl = origin + "/api/payment?id=00000000-0000-4000-8000-000000000001"
   assert.equal((await fetch(protectedUrl)).status, 403)
   const call = async (

@@ -7,11 +7,15 @@ import { rateLimit } from "express-rate-limit"
 export async function loginRequired(req, res, next) {
   let token
   try {
-    token = jwt.verify(req.get("authorization")?.replace(/^Bearer /, ""), key, {
+    token = jwt.verify(req.get("authorization")?.replace(/^Bearer\s+/i, ""), key, {
       algorithms: ["HS256"],
     })
   } catch {
-    ensure(false, "Staff access required", 401)
+    return res.status(401).set("WWW-Authenticate", 'Bearer realm="Meow Store admin"').json({
+      code: "STAFF_SESSION_REQUIRED",
+      error: "Sign in at /admin or send the bearer token from POST /api/staff/login.",
+      storefrontPath: "/admin",
+    })
   }
   const [user] = await q(
     "select p.* from sessions s join profiles p on p.id=s.user_id where s.id=$1 and s.user_id=$2 and expires_at>now()",
