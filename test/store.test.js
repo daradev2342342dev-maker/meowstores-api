@@ -133,6 +133,17 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
       service: "Meow Store API", health: "/api/health", products: "/api/products",
     })
   }
+  const origin = "http://127.0.0.1:" + server.address().port
+  for (const path of ["/payment", "/api/payment", "/api/payment/"]) {
+    const response = await fetch(origin + path, {redirect:"manual"})
+    assert.equal(response.status, 200)
+    const info = await response.json()
+    assert.equal(typeof info.checkout, "boolean")
+    assert.equal(info.products, "/api/products")
+  }
+  assert.equal((await fetch(origin + "/api/payment?id=invalid")).status, 400)
+  const protectedUrl = origin + "/api/payment?id=00000000-0000-4000-8000-000000000001"
+  assert.equal((await fetch(protectedUrl)).status, 403)
   const call = async (
     path,
     method = "GET",

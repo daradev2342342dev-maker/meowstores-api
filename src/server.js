@@ -89,6 +89,25 @@ router.get("/health", async (req, res) => {
 router.post("/payments/aba/callback", callback)
 router.post("/telegram/webhook", webhook)
 router.use(rateLimit({ windowMs: 60000, limit: 150 }))
+// The API root is read-only. Existing orders stay behind the guest access checks.
+async function paymentEntry(req, res) {
+  res.set("Cache-Control", "no-store")
+  const id = z.uuid().optional().parse(req.query.id)
+  if (!req.baseUrl && home && new URL(home).host !== req.get("host")?.toLowerCase()) {
+    const target = new URL(id ? "/payment" : "/products", home)
+    if (id) target.searchParams.set("id", id)
+    return res.redirect(302, target.href)
+  }
+  if (id) return res.redirect(307, "/api/payments/" + id + "/status")
+  const [store] = await q("select setting_value from website_settings where setting_key='store'")
+  res.json({
+    paymentProvider: providerName,
+    checkout: enabled && store?.setting_value === "open",
+    products: "/api/products",
+  })
+}
+app.get("/payment", paymentEntry)
+router.get("/payment", paymentEntry)
 authRoutes(router)
 const catalog = "select *,round(price*(100-discount)/100,2) total from products"
 router.get("/products", async (req, res) =>
