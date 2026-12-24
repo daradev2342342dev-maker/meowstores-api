@@ -98,6 +98,16 @@ router.post("/payments/aba/callback", callback)
 router.post("/telegram/webhook", webhook)
 router.use(rateLimit({ windowMs: 60000, limit: 150 }))
 // The API root is read-only. Existing orders stay behind the guest access checks.
+// Opening the callback URL in a browser must never process a payment.
+router.get(["/webhooks/cutluy", "/payments/cutluy/webhook"], (_req, res) => {
+  res.set("Allow", "GET, HEAD, POST").json({
+    service: "Meow Store",
+    endpoint: "/api/webhooks/cutluy",
+    method: "POST",
+    message: "This URL receives signed CutLuy events. A browser visit only checks the route. It does not verify webhook delivery or payment.",
+    checkoutStatus: "/api/payment",
+  })
+})
 router.get("/payments/availability",async(req,res)=>{
  const id=z.uuid().optional().parse(req.query.product_id)
  const expected = id && (req.query.total !== undefined || req.query.quantity !== undefined)

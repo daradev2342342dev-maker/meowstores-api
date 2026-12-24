@@ -74,6 +74,17 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   })
   const url =
     "http://127.0.0.1:" + server.address().port + "/api/webhooks/cutluy"
+  for (const path of [url, url.replace("/webhooks/cutluy", "/payments/cutluy/webhook")]) {
+    const visit = await real(path, {headers: {Accept:"text/html"}})
+    assert.equal(visit.status, 200)
+    assert.equal(visit.headers.get("cache-control"), "no-store")
+    const info = await visit.json()
+    assert.equal(info.method, "POST")
+    assert.equal(info.endpoint, "/api/webhooks/cutluy")
+    assert.equal((await real(path, {method:"HEAD"})).status, 200)
+    assert.equal((await real(path, {method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,401)
+  }
+  assert.equal((await real(url + "/unknown")).status,404)
   const probe = JSON.stringify({
     type: "store.connection_check",
     nonce: "a".repeat(32),
