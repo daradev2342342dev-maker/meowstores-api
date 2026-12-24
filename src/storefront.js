@@ -8,3 +8,13 @@ export function storefrontOrigin(value) {
     return null
   }
 }
+
+export function rootHandler(home) {
+  const target = home && new URL(home)
+  return (req, res) => {
+    res.set("Cache-Control", "no-store")
+    if (target && target.host !== req.get("host")?.toLowerCase())
+      return res.redirect(302, target.href)
+    res.json({ service: "Meow Store API", health: "/api/health", products: "/api/products" })
+  }
+}

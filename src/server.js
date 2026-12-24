@@ -1,4 +1,4 @@
-import { storefrontOrigin } from "./storefront.js"
+import { storefrontOrigin, rootHandler } from "./storefront.js"
 import { startHistorySync } from "./order-history.js"
 import { readFileSync, watchFile } from "node:fs"
 import { parse } from "dotenv"
@@ -72,6 +72,9 @@ app.use(
   express.json({ limit: "32kb" }),
   express.urlencoded({ extended: false, limit: "32kb" }),
 )
+const home = storefront || (env.NODE_ENV === "development" && devOrigins.includes(env.FRONTEND_URL)
+  ? env.FRONTEND_URL : null)
+app.get("/", rootHandler(home))
 const router = express.Router()
 app.use("/api", router)
 router.use((req, res, next) => {

@@ -1,4 +1,5 @@
-import { storefrontOrigin } from "../src/storefront.js"
+import express from "express"
+import { storefrontOrigin, rootHandler } from "../src/storefront.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
@@ -34,4 +35,27 @@ test("Render initializes the Supabase client with an empty FRONTEND_URL", () => 
     encoding: "utf8", timeout: 10000,
   })
   assert.equal(child.status, 0)
+})
+
+test("API root redirects only to a configured storefront and avoids self redirects", async () => {
+  const app = express()
+  const server = app.listen(0, "127.0.0.1")
+  await new Promise(resolve => server.once("listening", resolve))
+  try {
+    const base = "http://127.0.0.1:" + server.address().port
+    let home = null
+    app.get("/", (req, res) => rootHandler(home)(req, res))
+    for (home of [null, base]) {
+      const r = await fetch(base, {redirect:"manual"})
+      assert.equal(r.status, 200)
+      assert.equal((await r.json()).health, "/api/health")
+    }
+    home = "https://shop.example"
+    const r = await fetch(base + "/?next=https://untrusted.example", {redirect:"manual"})
+    assert.equal(r.status, 302)
+    assert.equal(r.headers.get("location"), "https://shop.example/")
+    assert.equal((await fetch(base + "/missing")).status, 404)
+  } finally {
+    server.close()
+  }
 })
