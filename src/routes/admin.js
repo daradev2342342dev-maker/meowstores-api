@@ -1,4 +1,5 @@
-import { systemRoutes, telegram, paymentEvidence } from "./system.js"
+import {allowActivation,availability} from "../payments/availability.js"
+import { systemRoutes, telegram, paymentEvidence, health } from "./system.js"
 import { cutLuyEndpoint } from "../payments/webhook-url.js"
 import express from "express"
 import { z } from "zod"
@@ -16,7 +17,6 @@ import {
   local,
 } from "../db.js"
 import {
-  enabled,
   admins,
   notificationsEnabled,
   reconcile,
@@ -89,7 +89,7 @@ get(
 )
 get("logs", "select * from admin_logs order by created_at desc limit 500")
 admin.get("/telegram/status", async (req, res) => {
-  const [probe,[state]] = await Promise.all([telegram(),q("select max(received_at) as last_event,(select setting_value from website_settings where setting_key='store') as store from cutluy_events")])
+  const [probe,[state],access] = await Promise.all([telegram(),q("select max(received_at) as last_event from cutluy_events"),availability()])
   res.json({
     group: env.TELEGRAM_GROUP_ID || "Unset",
     admins,
@@ -102,7 +102,7 @@ admin.get("/telegram/status", async (req, res) => {
       where n.notification_type='PAID'
       order by coalesce(n.sent_at,n.next_try) desc,n.id limit 20`),
     local,
-    checkout: enabled && state.store==="open",
+    checkout: access.available,
     provider: providerName,
     signedEventAt: providerName === "CUTLUY" ? state.last_event : undefined,
     webhookUrl: providerName === "CUTLUY" ? cutLuyEndpoint(env) : null,
@@ -144,7 +144,18 @@ function change(method, path, schema, fn) {
   admin[method](path, async (req, res) => {
     const data = schema.parse(req.body)
     const id = req.params.id ? z.uuid().parse(req.params.id) : null
+    let previous
+    if(path==="/settings"){
+      const [current]=await q("select setting_value from website_settings where setting_key=$1",data.setting_key)
+      if(!current)ensure(false,"Apply database migration 018 before changing this setting.",409)
+      previous=current.setting_value
+      await allowActivation(data,previous,health)
+    }
     await tx(async (t) => {
+      if(path==="/settings"){
+        const [locked]=await t("select setting_value from website_settings where setting_key=$1 for update",data.setting_key)
+        ensure(locked?.setting_value===previous,"Setting changed. Refresh the dashboard.",409)
+      }
       const result = await fn(t, id, data, req)
       ensure(result.length, "Nothing changed", 409)
       await log(t, req.user.id, method + " " + path, { id, data })
@@ -212,9 +223,10 @@ change(
   "put",
   "/settings",
   z.object({
-    setting_key: z.enum(["support", "banner", "announcement", "store"]),
+    setting_key: z.enum(["support","banner","announcement","store","checkout_enabled","cutluy_enabled","payment_maintenance"]),
     setting_value: z.string().max(500),
-  }).refine(p=>p.setting_key !== "store" || ["open","closed"].includes(p.setting_value)),
+  }).refine(p=>p.setting_key==="store"?["open","closed"].includes(p.setting_value):
+    ["support","banner","announcement"].includes(p.setting_key)||["true","false"].includes(p.setting_value)),
   (t, id, p) =>
     t(
       "update website_settings set setting_value=$1,updated_at=now() where setting_key=$2 returning id",

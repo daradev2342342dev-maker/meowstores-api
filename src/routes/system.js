@@ -3,7 +3,6 @@ import { rateLimit } from "express-rate-limit"
 import { q, env, local, log, ensure, khqrSchemaReady } from "../db.js"
 import {
   chats,
-  enabled,
   khqrMissing,
   localLookup,
   providerName,
@@ -20,35 +19,9 @@ const request = (url, headers) =>
     signal: AbortSignal.timeout(5500),
   })
 
-export async function checkKey(key) {
-  if (!key?.trim()) return result("NOT_CONFIGURED", "Set CUTLUY_API_KEY.")
-  try {
-    const r = await request("https://cutluy.com/v1/usage", {
-      Authorization: "Bearer " + key.trim(),
-    })
-    if (!r.ok)
-      return result(
-        "ERROR",
-        [401, 403].includes(r.status)
-          ? "CutLuy rejected the API key."
-          : "CutLuy usage check returned HTTP " + r.status + ".",
-      )
-    const data = await r.json()
-    if (data?.remaining != null && Number(data.remaining) <= 0)
-      return result("ERROR", "CutLuy transaction quota exhausted.")
-    if (!data || (!data.plan && data.used == null && data.remaining == null))
-      return result("ERROR", "Unexpected usage response.")
-    return result(
-      "CONFIGURED",
-      "API key accepted by CutLuy. No charge created.",
-    )
-  } catch {
-    return result(
-      "ERROR",
-      "CutLuy did not return a valid response within the timeout.",
-    )
-  }
-}
+export {checkKey} from "../payments/probe.js"
+import {providerProbe} from "../payments/probe.js"
+import {paymentReport} from "../payments/availability.js"
 async function supabase() {
   if (local)
     return result(
@@ -163,7 +136,7 @@ async function inspect(force) {
   const [db, sb, cut, tg] = await Promise.all([
     database(),
     supabase(),
-    checkKey(env.CUTLUY_API_KEY),
+    providerProbe(force),
     telegram(force),
   ])
   const missing = []
@@ -184,7 +157,6 @@ async function inspect(force) {
     checkedAt: new Date().toISOString(),
     local,
     provider: providerName,
-    checkout: enabled && db.storeOpen === true,
     missing: providerName === "CUTLUY" ? khqrMissing : [],
     supabase: sb,
     database: db,
@@ -258,9 +230,11 @@ export function paymentEvidence(p) {
   }
 }
 export function systemRoutes(admin) {
-  admin.get("/system/health", async (req, res) =>
-    res.json(await health(req.query.refresh === "1")),
-  )
+  admin.get("/system/health", async (req,res)=>{
+    const report=await health(req.query.refresh==="1")
+    const payments=await paymentReport()
+    res.json({...report,checkout:payments.available,payments})
+  })
   admin.post(
     "/system/verify-cutluy",
     rateLimit({

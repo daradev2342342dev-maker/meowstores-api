@@ -1,3 +1,4 @@
+import {paymentFailure} from "../payments/availability.js"
 import { z } from "zod"
 
 export function handleApiError(err, req, res, next) {
@@ -11,6 +12,7 @@ export function handleApiError(err, req, res, next) {
         : err.status || 500)
   if (status >= 500) console.error("[API]", req.method, req.route?.path || "request", status, err.code || err.name)
   if (!err.http && req.method === "POST" && req.route?.path === "/orders" && status >= 500) {
+    void paymentFailure(err,"orders")
     const reason = {
       "42501": "Order storage denied the write. Contact support.",
       "23503": "The selected package is no longer available.",

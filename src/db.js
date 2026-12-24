@@ -163,7 +163,7 @@ if (local) {
   await db.exec(
     "create table if not exists local_migrations (name text primary key)",
   )
-  for (const file of ["008_robux_catalog.sql", "009_payment_verification.sql", "014_store_fields.sql", "016_provider_checks.sql"]) {
+  for (const file of ["008_robux_catalog.sql", "009_payment_verification.sql", "014_store_fields.sql", "016_provider_checks.sql", "018_checkout_controls.sql"]) {
     await db.transaction(async (t) => {
       const added = await t.query(
         "insert into local_migrations(name) values ($1) on conflict do nothing returning name",

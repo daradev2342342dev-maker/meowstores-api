@@ -1,3 +1,4 @@
+import {lockControls} from "./controls.js"
 import { cutLuyEndpoint } from "./webhook-url.js"
 import { createCutLuy, cutLuyCard, cutLuyStatus } from "./cutluy.js"
 import { createHmac, timingSafeEqual } from "node:crypto"
@@ -191,10 +192,7 @@ export async function retryPayment(guest, id, previous) {
       "This payment cannot be restarted",
       409,
     )
-    const [store] = await t(
-      "select setting_value from website_settings where setting_key='store' for share",
-    )
-    ensure(store?.setting_value === "open", "Checkout is closed", 409)
+    await lockControls(t,p.provider)
     const next = reference(order.order_number, p.attempt + 1)
     ensure(next.length <= 20, "Contact support about this order", 409)
     await t("update payments set current_attempt=false where id=$1", p.id)
@@ -231,6 +229,7 @@ export async function createCutLuySession(guest, id, expected) {
     )
     ensure(Number(p.amount) > 0 && Number(p.amount) === Number(order.total_price) &&
       p.currency === "USD", "Payment amount mismatch", 409)
+    if(!p.external_id)await lockControls(t,p.provider)
     await createCutLuy(t, p, order.roblox_username)
     return p
   })
@@ -266,6 +265,7 @@ export async function createQR(guest, id, expected) {
       )
       return p.qr
     }
+    await lockControls(t,p.provider)
     const result = await request("generate-qr", p.transaction_id, {
       amount: Number(p.amount).toFixed(2),
       purchase_type: "purchase",

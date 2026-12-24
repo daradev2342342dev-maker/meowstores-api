@@ -1,3 +1,5 @@
+import {availability,legacyState,requireCheckout,paymentFailure,clearFailure} from "./payments/availability.js"
+import {lockControls} from "./payments/controls.js"
 import { handleApiError } from "./middleware/errors.js"
 import { supportRoutes } from "./routes/support.js"
 import { storefrontOrigin, rootHandler } from "./storefront.js"
@@ -16,10 +18,8 @@ import { q, tx, key, env, publicOrder, join, ensure, local } from "./db.js"
 import { authRoutes, loginRequired } from "./auth.js"
 import { admin } from "./routes/admin.js"
 import {
-  enabled,
   providerName,
   cutLuyEnabled,
-  khqrMissing,
   localQr,
   reloadLocalTelegram,
   createCutLuySession,
@@ -98,14 +98,10 @@ router.post("/payments/aba/callback", callback)
 router.post("/telegram/webhook", webhook)
 router.use(rateLimit({ windowMs: 60000, limit: 150 }))
 // The API root is read-only. Existing orders stay behind the guest access checks.
-function availability(store) {
-  // Keep detailed configuration and credential names inside the staff dashboard.
-  if (store !== "open") return "STORE_CLOSED"
-  if (enabled) return "READY"
-  if (providerName === "CUTLUY" && khqrMissing.length === 1 && khqrMissing[0] === "AUTHORIZED_SALES")
-    return "SALES_PAUSED"
-  return "SETUP_REQUIRED"
-}
+router.get("/payments/availability",async(req,res)=>{
+ const id=z.uuid().optional().parse(req.query.product_id)
+ res.json(await availability(id))
+})
 async function paymentEntry(req, res) {
   res.set("Cache-Control", "no-store")
   const id = z.uuid().optional().parse(req.query.id)
@@ -115,11 +111,10 @@ async function paymentEntry(req, res) {
     return res.redirect(302, target.href)
   }
   if (id) return res.redirect(307, "/api/payments/" + id + "/status")
-  const [store] = await q("select setting_value from website_settings where setting_key='store'")
+  const state=await availability()
   res.json({
     paymentProvider: providerName,
-    checkout: enabled && store?.setting_value === "open",
-    checkoutState: availability(store?.setting_value),
+    checkout: state.available,checkoutState:legacyState(state),availability:state,
     products: "/api/products",
   })
 }
@@ -173,12 +168,13 @@ router.get("/settings", async (req, res) => {
   const settings = Object.fromEntries(
     (await q("select * from website_settings")).map(x => [x.setting_key, x.setting_value]),
   )
+  const state=await availability(null,settings)
   res.json({
     logo: "/meow-store.png",
     ...settings,
-    checkout: enabled && settings.store === "open",
-    checkoutState: availability(settings.store),
+    checkout:state.available,checkoutState:legacyState(state),availability:state,
     localQr,
+    ...(local && env.NODE_ENV==="test" && providerName==="ABA PAYWAY" && state.code==="SETUP_REQUIRED"?{testCheckout:true}:{}),
     paymentProvider: providerName,
     local,
     storage: !local,
@@ -275,15 +271,7 @@ router.post("/orders/:id/access-code", async (req, res) => {
   ensure(row, "Order not found", 404)
   res.json({ access_code: code })
 })
-router.post("/orders", limitLookup, async (req, res) => {
-  if (!enabled && !(local && providerName === "ABA PAYWAY")) {
-    console.warn("[ORDER] Checkout blocked", availability("open"))
-    return res.status(503).json({
-      code: "CHECKOUT_UNAVAILABLE",
-      checkoutState: availability("open"),
-      error: "Payments are temporarily unavailable. No order was created.",
-    })
-  }
+router.post("/orders", limitLookup, requireCheckout, async (req, res) => {
   const {
     product_id,
     total,
@@ -311,16 +299,13 @@ router.post("/orders", limitLookup, async (req, res) => {
     : issueCode()
   console.info("[ORDER] Creating order")
   const order = await tx(async (t) => {
-    const [s] = await t(
-      "select * from website_settings where setting_key='store' for share",
-    )
-    ensure(s.setting_value === "open", "Store is closed")
+    await lockControls(t,providerName)
     const [p] = await t(
       catalog + " where id=$1 and is_active for share",
       product_id,
     )
     ensure(
-      p && total > 0 && Number(p.total) === total &&
+      p && p.currency==="USD" && total >= 0.01 && Number(p.total) === total &&
         Number.isSafeInteger(Number(p.robux_amount)) && Number(p.robux_amount) > 0 &&
         (quantity === undefined || quantity === Number(p.robux_amount)),
       "Package changed. Refresh to confirm.",
@@ -381,11 +366,14 @@ const mine =
 async function owned(req, id = req.params.id, missingStatus = 404) {
   const [o] = await q(mine + " and o.id=$2", req.guest, z.uuid().parse(id))
   ensure(o, "Order not found", missingStatus)
+  const pendingSetup=o.provider==="CUTLUY" && (!o.requested_at || ["EXPIRED","CANCELLED","FAILED"].includes(o.payment_status))
+  const gate=pendingSetup?await availability():null
   return {
     ...o,
     delivery_status: ["PAID","PENDING PAYMENT"].includes(o.order_status) ? "PENDING"
       : o.order_status === "REFUNDED" ? "CANCELLED" : o.order_status,
-    payment_available: o.provider === "CUTLUY" ? cutLuyEnabled : true,
+    payment_available: o.provider === "CUTLUY" ? cutLuyEnabled && (gate?.available ?? true) : true,
+    payment_message: gate && !gate.available ? gate.message : undefined,
   }
 }
 router.get("/orders/:id", async (req, res) => res.json(await owned(req)))
@@ -407,7 +395,13 @@ router.post("/payments/aba/create", actionLimit, async (req,res) => {
 })
 router.post("/payments/cutluy/create", actionLimit, async (req, res) => {
   const { order_id, transaction_id } = paymentAction.parse(req.body)
-  const session = await createCutLuySession(req.guest, order_id, transaction_id)
+  const existing=await owned(req,order_id)
+  if(!existing.requested_at)ensure(existing.payment_available,existing.payment_message||"Payment setup is incomplete.",503)
+  const session = await createCutLuySession(req.guest, order_id, transaction_id).catch(async error=>{
+    if(error.code || error.http>=500) await paymentFailure(error,"cutluy")
+    throw error
+  })
+  if(!existing.requested_at)clearFailure()
   const order = await owned(req, order_id)
   const active =
     order.transaction_id === transaction_id &&
@@ -428,7 +422,7 @@ router.post(
     const order = await owned(req, order_id, 409)
     ensure(
       order.payment_available,
-      "Payments are temporarily unavailable. Your order is saved.",
+      order.payment_message||"Payments are temporarily unavailable. Your order is saved.",
       503,
     )
     res.json({

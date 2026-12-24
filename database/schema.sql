@@ -18,5 +18,6 @@ begin;
 \ir migrations/015_staff_views.sql
 \ir migrations/016_provider_checks.sql
 \ir migrations/017_edge_events.sql
+\ir migrations/018_checkout_controls.sql
 \ir policies.sql
 commit;

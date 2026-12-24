@@ -41,6 +41,9 @@ export function validateCutLuy(data, p) {
   return data.status
 }
 const messages = new Map([
+  ["merchant_inactive","The payment account is awaiting activation."],
+  ["merchant_not_activated","The payment account is awaiting activation."],
+  ["unsupported_currency","The payment link must accept USD."],
   ["unauthorized", "CutLuy rejected the store API key. Contact support."],
   [
     "quota_exceeded",
@@ -100,13 +103,9 @@ async function call(path, options = {}) {
       redirect: "error",
       signal: AbortSignal.timeout(9500),
     })
-  } catch {
-    console.warn("CutLuy connection failed", options.method || "GET")
-    ensure(
-      false,
-      "Could not connect to CutLuy. Check your receipt before trying again.",
-      502,
-    )
+  } catch (error) {
+    const timeout=error.name==="TimeoutError"
+    throw Object.assign(Error(timeout?"The payment request timed out. Retry the same order.":"Could not connect to CutLuy. Retry the same order."),{http:timeout?504:502,code:timeout?"timeout":"network_error"})
   }
   const data = await response.json().catch(() => null)
   if (!response.ok) {
@@ -147,6 +146,7 @@ async function call(path, options = {}) {
 }
 export async function createCutLuy(t, p, username) {
   if (p.external_id) return
+  ensure(p.currency==="USD" && Number(p.amount)>=0.01 && /^RBX\d+(?:R\d+)?$/.test(p.transaction_id),"Invalid order reference, price or currency.",409)
   console.info("[PAYMENT] Creating CutLuy payment")
   const data = await call("", {
     method: "POST",
@@ -157,6 +157,7 @@ export async function createCutLuy(t, p, username) {
       metadata: { website: "Meow Store", roblox_username: username },
     }),
   })
+  if(data.currency!=="USD")throw providerError(400,"unsupported_currency")
   const status = validateCutLuy(data, p)
   const checkout = origin + "/pay/" + data.id
   ensure(
