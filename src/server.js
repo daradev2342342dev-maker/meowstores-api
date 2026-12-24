@@ -81,6 +81,7 @@ router.use((req, res, next) => {
   res.set("Cache-Control", "no-store")
   next()
 })
+router.get("/", rootHandler(null))
 router.get("/health", async (req, res) => {
   await q("select id from products limit 1")
   res.json({ ready: true })

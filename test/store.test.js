@@ -126,6 +126,13 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
     server.close()
     await close()
   })
+  for (const path of ["/api", "/api/"]) {
+    const response = await fetch("http://127.0.0.1:" + server.address().port + path, { redirect: "manual" })
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), {
+      service: "Meow Store API", health: "/api/health", products: "/api/products",
+    })
+  }
   const call = async (
     path,
     method = "GET",
