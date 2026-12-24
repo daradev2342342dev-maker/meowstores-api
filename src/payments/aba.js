@@ -229,6 +229,8 @@ export async function createCutLuySession(guest, id, expected) {
       "KHQR is unavailable. Save your order ID and access code to check your payment later.",
       503,
     )
+    ensure(Number(p.amount) > 0 && Number(p.amount) === Number(order.total_price) &&
+      p.currency === "USD", "Payment amount mismatch", 409)
     await createCutLuy(t, p, order.roblox_username)
     return p
   })

@@ -145,6 +145,9 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
     expires_at: new Date(Date.now() + 300000).toISOString(),
     checkout_url: "https://cutluy.com/pay/isolated",
   }
+  global.fetch = async () => { throw Error("offline") }
+  await assert.rejects(tx(t => createCutLuy(t, p, "Roblox")), /Could not connect/)
+  assert.equal((await q("select external_id from payments where id=$1",p.id))[0].external_id, null)
   let posts = 0,
     gets = 0
   global.fetch = async (endpoint, opts) => {
@@ -210,6 +213,13 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   assert.equal(await notify("payment.expired", payment), 204)
   assert.equal(await notify("payment.expired", payment), 204)
   assert.equal(gets, 3)
+  const providerUrl = new URL("payments/cutluy/status/" + payment.id, apiRoot)
+  assert.equal((await real(providerUrl)).status, 403)
+  assert.equal((await real(providerUrl, {headers:{"X-Guest-Key":"d".repeat(64)}})).status,404)
+  const status = await (await real(providerUrl, {headers:{"X-Guest-Key":guestKey}})).json()
+  assert.equal(status.status, "EXPIRED")
+  assert.equal(status.reference_id, o.order_number)
+  assert.equal(status.qr, undefined)
   assert.equal(
     (await q("select payment_status from orders"))[0].payment_status,
     "EXPIRED",
@@ -240,17 +250,27 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
     2,
   )
 
+  // A failed second attempt must not trigger fulfillment or erase the first.
+  await q("update payments set external_id=null where id=$1",p.id)
+  await q("update payments set external_id='isolated',requested_at=now() where transaction_id=$1", next)
+  Object.assign(payment,{reference_id:next,status:"failed"})
+  assert.equal(await notify("payment.failed",payment),204)
+  assert.equal(await notify("payment.failed",payment),204)
+  assert.equal((await q("select payment_status from orders where id=$1",o.id))[0].payment_status,"FAILED")
+  assert.deepEqual(await claimNotification(q, ["123","-987"]),[])
+  const third = await retryPayment(guest,o.id,next)
+  assert.equal((await q("select * from payments where order_id=$1",o.id)).length,3)
   // Clear the deliberately invalid queue in this isolated memory database.
   await q("delete from telegram_notifications where order_id=$1", o.id)
   // Production policy requires both the authenticated GET and a signed event.
-  await q("update payments set external_id=null where id=$1", p.id)
-  await q("update payments set external_id='isolated',requested_at=now() where transaction_id=$1", next)
-  Object.assign(payment, { reference_id: next, status: "paid", approved_at: new Date().toISOString() })
+  await q("update payments set external_id=null where transaction_id=$1", next)
+  await q("update payments set external_id='isolated',requested_at=now() where transaction_id=$1", third)
+  Object.assign(payment, { reference_id: third, status: "paid", approved_at: new Date().toISOString() })
   const { reconcile } = await import("../src/payments/aba.js")
-  await reconcile(next, true)
+  await reconcile(third, true)
   assert.equal((await q("select payment_status from orders"))[0].payment_status, "PENDING")
   const approvalReads = gets
-  await reconcile(next)
+  await reconcile(third)
   assert.equal(gets, approvalReads)
   const statusUrl = new URL("payments/" + o.id + "/status", apiRoot)
   const guestStatus = async () => (await real(statusUrl, { headers: { "X-Guest-Key": guestKey } })).json()
@@ -260,14 +280,18 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   assert.equal(await notify("payment.completed", payment), 204)
   assert.equal(await notify("payment.completed", payment), 204)
   assert.equal((await q("select payment_status from orders"))[0].payment_status, "PAID")
+  const byProvider = await (await real(providerUrl, {headers:{"X-Guest-Key":guestKey}})).json()
+  assert.equal(byProvider.payment_status, "PAID")
+  assert.ok(byProvider.verified_at)
+  assert.equal(byProvider.order_id, o.id)
   const resolved = await guestStatus()
   assert.equal(resolved.payment_status, "PAID")
   assert.ok(resolved.verified_at)
   assert.equal(resolved.awaiting_webhook, false)
   // Replay after an older lookup-only receipt must only attach the missing evidence.
-  await q("update payments set completed_event_at=null where transaction_id=$1", next)
+  await q("update payments set completed_event_at=null where transaction_id=$1", third)
   assert.equal(await notify("payment.completed", payment), 204)
-  assert.ok((await q("select completed_event_at from payments where transaction_id=$1", next))[0].completed_event_at)
+  assert.ok((await q("select completed_event_at from payments where transaction_id=$1", third))[0].completed_event_at)
   assert.equal((await q("select * from telegram_notifications")).length, 2)
   const { deliverNotification } = await import("../src/telegram/bot.js")
   const messages = []
@@ -282,13 +306,15 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   assert.deepEqual((await q("select chat_id,status from telegram_notifications order by chat_id")),
     [{ chat_id: "-987", status: "queued" }, { chat_id: "123", status: "sent" }])
   for (const {text} of messages) {
-    assert.match(text, /^Meow Store — New Paid Order/)
-    assert.ok(text.includes("👤 Roblox username — @Roblox"))
-    assert.ok(text.includes("💎 Robux — 80"))
-    assert.ok(text.includes("🆔 Roblox User ID — 1"))
-    assert.ok(text.includes("💰 Price — $1.50"))
-    assert.ok(text.includes("✅ Payment — VERIFIED"))
-    assert.ok(text.includes("📦 Delivery — 5m to 10m"))
+    assert.match(text, /^🎀 PINK ROBUX – NEW PAID ORDER/)
+    assert.ok(text.includes("Roblox Username: @Roblox"))
+    assert.ok(text.includes("Robux Package: 80"))
+    assert.ok(text.includes("Roblox User ID: 1"))
+    assert.ok(text.includes("Amount: $1.50"))
+    assert.ok(text.includes("Payment Status: VERIFIED"))
+    assert.ok(text.includes("Delivery Status: PENDING"))
+    assert.ok(text.includes("Payment: CutLuy KHQR"))
+    assert.ok(text.includes("Transaction ID: " + payment.id))
     assert.ok(text.includes(o.order_number))
     assert.ok(!text.includes(guestKey))
   }

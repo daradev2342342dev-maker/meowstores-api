@@ -13,5 +13,6 @@ begin;
 \ir migrations/010_cutluy_edge.sql
 \ir migrations/011_local_order_history.sql
 \ir migrations/012_all_orders.sql
+\ir migrations/013_payment_attempts_view.sql
 \ir policies.sql
 commit;

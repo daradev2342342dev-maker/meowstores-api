@@ -27,20 +27,21 @@ async function send(chat_id, text) {
   )
   return r.json()
 }
-const title = "Meow Store — New Paid Order"
+const title = "🎀 PINK ROBUX – NEW PAID ORDER"
 export function format(o) {
   ensure(o.payment_status === "PAID", "Only paid orders can be announced")
   return [
     title,
     "",
-    "👤 Roblox username — @" + o.roblox_username,
-    "💎 Robux — " + Number(o.robux_amount).toLocaleString("en-US"),
-    "🆔 Roblox User ID — " + (o.roblox_user_id ?? o.roblox_id),
-    "💰 Price — $" + Number(o.total_price).toFixed(2),
-    "✅ Payment — VERIFIED",
-    "📦 Delivery — " + (o.order_status === "PAID" ? "5m to 10m" : o.order_status),
-    "",
-    "Order #" + o.order_number,
+    "Order ID: " + o.order_number,
+    "Roblox Username: @" + o.roblox_username,
+    "Roblox User ID: " + (o.roblox_user_id ?? o.roblox_id),
+    "Robux Package: " + Number(o.robux_amount).toLocaleString("en-US"),
+    "Amount: $" + Number(o.total_price).toFixed(2),
+    "Payment: " + (o.provider === "CUTLUY" ? "CutLuy KHQR" : "ABA PayWay"),
+    "Transaction ID: " + (o.external_id || o.transaction_id || o.order_number),
+    "Payment Status: VERIFIED",
+    "Delivery Status: " + (o.order_status === "PAID" ? "PENDING" : o.order_status),
   ].join("\n")
 }
 async function refreshPayment() {

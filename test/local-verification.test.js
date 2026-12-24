@@ -69,16 +69,16 @@ test(lookup ? "local verified lookup without webhook" : "local default requires 
     const { notificationWorker, format } = await import("../src/telegram/bot.js")
     const settings = await import("../src/payments/aba.js")
     const payload = format({ ...receipt, robux_amount: 1000, total_price: 8.2 })
-    assert.ok(payload.includes("💎 Robux — 1,000"))
-    assert.ok(payload.includes("💰 Price — $8.20"))
+    assert.ok(payload.includes("Robux Package: 1,000"))
+    assert.ok(payload.includes("Amount: $8.20"))
     assert.throws(() => format({ ...receipt, payment_status: "PENDING" }))
     let sends = 0
     global.fetch = async (endpoint, options) => {
       sends++
       const request = JSON.parse(options.body)
       assert.equal(request.chat_id, chats[0])
-      assert.ok(request.text.includes("👤 Roblox username — @Roblox"))
-      assert.equal(request.entities[0].length, "Meow Store — New Paid Order".length)
+      assert.ok(request.text.includes("Roblox Username: @Roblox"))
+      assert.equal(request.entities[0].length, "🎀 PINK ROBUX – NEW PAID ORDER".length)
       return Response.json({ ok: true, result: { message_id: 17, chat: { id: Number(chats[0]) } } })
     }
     await notificationWorker()

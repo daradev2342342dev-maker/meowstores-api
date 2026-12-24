@@ -299,6 +299,8 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
     verification: verified.verification,
   }
   const submit = (body, code) => call("orders", "POST", body, null, code, guest)
+  await submit({ ...order, quantity: 0 }, 400)
+  await submit({ ...order, quantity: 999999 }, 409)
   await submit({ ...order, total: 0.01 }, 409)
   await submit({ ...order, verification: "forged" }, 409)
   await submit({ ...order, roblox_id: "2" }, 409)
@@ -544,12 +546,14 @@ test("Supabase migration with isolated auth and storage schemas and unprivileged
     [{payment_status:"EXPIRED",order_status:"CANCELLED"}])
   const viewSql = readFileSync(new URL("../database/migrations/012_all_orders.sql", import.meta.url), "utf8")
   await db.exec(viewSql)
+  await read("select order_id, payment_status from public.payment_attempts")
   assert.deepEqual(await read("select source from public.all_orders"), [{source:"Supabase"}])
   await db.exec("update meow_private.local_order_history set id=gen_random_uuid()")
   assert.equal((await read("select * from public.all_orders")).length, 2)
   await assert.rejects(read("update public.all_orders set payment_status='PAID'"))
   for (const role of ["anon","authenticated","service_role"]) {
     await db.exec("set role " + role)
+    await assert.rejects(read("select * from public.payment_attempts"), /permission denied/)
     await assert.rejects(read("select * from public.all_orders"), /permission denied/)
     await db.exec("reset role")
   }

@@ -270,9 +270,13 @@ router.post("/orders", limitLookup, async (req, res) => {
       username,
     })
     .parse(req.body)
+  const requestKey = z.string().regex(/^[a-f0-9]{64}$/).optional().parse(req.get("Idempotency-Key"))
+  const quantity = z.number().int().positive().optional().parse(req.body.quantity)
   const user = await recheck(name, roblox_id, verification)
-  const resumeToken =
-    providerName === "CUTLUY" ? randomBytes(32).toString("hex") : null
+  // A lost response can be retried without storing the guest's plaintext credential.
+  const resumeToken = providerName !== "CUTLUY" ? null : requestKey
+    ? createHmac("sha256", key).update("guest-order-v1:" + requestKey).digest("hex")
+    : randomBytes(32).toString("hex")
   const code = resumeToken ? checkoutCode(resumeToken) : issueCode()
   const order = await tx(async (t) => {
     const [s] = await t(
@@ -284,12 +288,14 @@ router.post("/orders", limitLookup, async (req, res) => {
       product_id,
     )
     ensure(
-      p && Number(p.total) === total,
+      p && total > 0 && Number(p.total) === total &&
+        Number.isSafeInteger(Number(p.robux_amount)) && Number(p.robux_amount) > 0 &&
+        (quantity === undefined || quantity === Number(p.robux_amount)),
       "Package changed. Refresh to confirm.",
       409,
     )
     const [o] = await t(
-      "insert into orders(access_code_hash,roblox_username,roblox_id,product_id,robux_amount,total_price,roblox_display_name,roblox_avatar_url,roblox_verified,roblox_verified_at) values($1,$2,$3,$4,$5,$6,$7,$8,true,now()) returning id,order_number",
+      "insert into orders(access_code_hash,roblox_username,roblox_id,product_id,robux_amount,total_price,roblox_display_name,roblox_avatar_url,roblox_verified,roblox_verified_at) values($1,$2,$3,$4,$5,$6,$7,$8,true,now()) on conflict (access_code_hash) do nothing returning id,order_number",
       digest(code),
       user.username,
       user.id,
@@ -299,6 +305,15 @@ router.post("/orders", limitLookup, async (req, res) => {
       user.displayName,
       user.avatarUrl,
     )
+    if (!o) {
+      ensure(requestKey && resumeToken, "Retry checkout.", 409)
+      const [existing] = await t(
+        "select id,order_number from orders where access_code_hash=$1 and product_id=$2 and roblox_id=$3 and total_price=$4 and robux_amount=$5",
+        digest(code), product_id, user.id, p.total, p.robux_amount,
+      )
+      ensure(existing, "Checkout details changed. Check your package and account.", 409)
+      return existing
+    }
     await t(
       "insert into payments(order_id,transaction_id,amount,merchant_id,provider) values($1,$2,$3,$4,$5)",
       o.id,
@@ -417,6 +432,27 @@ router.get("/payments/:id/session", async (req, res) => {
   res.json(
     card.external_id === order.external_id ? { ...card, order } : { order },
   )
+})
+// Look up a specific provider attempt without exposing any other guest's order.
+router.get("/payments/cutluy/status/:paymentId", async (req, res) => {
+  const paymentId = z.string().regex(/^[A-Za-z0-9_-]{1,160}$/).parse(req.params.paymentId)
+  async function readAttempt() {
+    const [row] = await q(
+      `select p.order_id,p.external_id as payment_id,p.transaction_id as reference_id,
+        p.amount,p.currency,p.payment_status,p.verified_at,p.expires_at,p.current_attempt
+        from payments p join orders o on o.id=p.order_id
+        where p.provider='CUTLUY' and p.external_id=$1 and coalesce(o.access_code_hash,o.guest_key)=$2`,
+      paymentId, req.guest,
+    )
+    ensure(row, "Payment not found", 404)
+    return row
+  }
+  let row = await readAttempt()
+  if (verifyCutLuy && row.current_attempt && ["PENDING","SCANNED"].includes(row.payment_status)) {
+    await reconcile(row.reference_id)
+    row = await readAttempt()
+  }
+  res.json({...row, status: row.payment_status})
 })
 router.get("/payments/:id/status", async (req, res) => {
   const o = await owned(req)
