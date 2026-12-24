@@ -111,13 +111,12 @@ export function clearFailure() {
 export async function prerequisites(stats, id, force = false) {
   const bad = catalogError(stats, id)
   if (bad) return bad
-  if (!enabled) {
+  const salesPaused = !enabled && provider === "cutluy" && khqrMissing.length === 1 && khqrMissing.includes("AUTHORIZED_SALES")
+  if (!enabled && !salesPaused) {
     if (provider === "cutluy") {
       if (khqrMissing.includes("CUTLUY_API_KEY")) return "MISSING_KEY"
       if (khqrMissing.includes("CUTLUY_WEBHOOK_SECRET"))
         return "WEBHOOK_REQUIRED"
-      if (khqrMissing.length === 1 && khqrMissing.includes("AUTHORIZED_SALES"))
-        return "SALES_PAUSED"
     }
     return "SETUP_REQUIRED"
   }
@@ -126,6 +125,8 @@ export async function prerequisites(stats, id, force = false) {
     const probe = await providerProbe(force)
     if (probe.status !== "CONFIGURED")
       return probe.code || "PROVIDER_UNAVAILABLE"
+    // The activation helper requires SALES_PAUSED only after a valid provider check.
+    if (salesPaused) return "SALES_PAUSED"
   }
 }
 export async function availability(id, settings) {

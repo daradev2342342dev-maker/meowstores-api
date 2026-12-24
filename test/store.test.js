@@ -660,3 +660,20 @@ test("Supabase migration with isolated auth and storage schemas and unprivileged
   assert.deepEqual(await read("select id from profiles where role='admin'"), [{id: owner.id}])
   assert.equal((await read("select * from admin_logs")).length, 1)
 })
+
+test("store switches and product eligibility fail closed independently",async()=>{
+  const {paused} = await import("../src/payments/controls.js")
+  const {catalogError} = await import("../src/payments/availability.js")
+  const ready={store:"open",cutluy_enabled:"true",checkout_enabled:"true",payment_maintenance:"false"}
+  assert.equal(paused(ready,"CUTLUY"),undefined)
+  assert.equal(paused({...ready,store:"closed"},"CUTLUY"),"STORE_CLOSED")
+  assert.equal(paused({...ready,checkout_enabled:"false"},"CUTLUY"),"CHECKOUT_DISABLED")
+  assert.equal(paused({...ready,cutluy_enabled:"false"},"CUTLUY"),"CUTLUY_DISABLED")
+  assert.equal(paused({...ready,cutluy_enabled:"false"},"ABA PAYWAY"),undefined)
+  assert.equal(paused({...ready,payment_maintenance:"true"},"CUTLUY"),"MAINTENANCE")
+  assert.equal(paused({},"CUTLUY"),"SETTINGS_MISSING")
+  assert.equal(catalogError({active:0}),"NO_PRODUCTS")
+  assert.equal(catalogError({active:1,usd:0}),"UNSUPPORTED_CURRENCY")
+  assert.equal(catalogError({active:1,usd:1,available:0}),"INVALID_AMOUNT")
+  assert.equal(catalogError({active:1,usd:1,available:1}),undefined)
+})
