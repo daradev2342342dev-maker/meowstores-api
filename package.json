@@ -7,6 +7,7 @@
     "test": "node --test",
     "setup:admin": "node src/setup-admin.js",
     "setup:telegram": "node src/telegram/pair.js",
+    "setup:render": "node enable-render.mjs",
     "setup:khqr": "node src/setup-khqr.js",
     "check:khqr": "node src/check-khqr.js",
     "start": "node --max-old-space-size=192 src/server.js",
