@@ -1,0 +1,44 @@
+{
+  "name": "meowstores-api",
+  "version": "1.0.0",
+  "description": "Meow Store backend for guest checkout, payment verification and admin order management",
+  "main": "src/server.js",
+  "scripts": {
+    "test": "node --test",
+    "setup:admin": "node src/setup-admin.js",
+    "setup:telegram": "node src/telegram/pair.js",
+    "setup:khqr": "node src/setup-khqr.js",
+    "check:khqr": "node src/check-khqr.js",
+    "start": "node src/server.js",
+    "dev:supabase": "node src/supabase-profile.js server",
+    "admin:supabase": "node src/supabase-profile.js admin",
+    "check:supabase": "node src/supabase-profile.js check",
+    "dev": "node --watch src/server.js",
+    "setup:edge": "node src/setup-edge.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "postgres": "^4.3.0",
+    "uqr": "^0.1.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "prettier": "^3.10.3"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  }
+}

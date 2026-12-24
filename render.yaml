@@ -1,0 +1,50 @@
+services:
+  - type: web
+    name: meowstores-api
+    runtime: node
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AUTHORIZED_SALES
+        value: "false"
+      - key: PAYMENT_PROVIDER
+        value: cutluy
+      - key: CUTLUY_API_URL
+        value: https://cutluy.com
+      - key: CUTLUY_API_KEY
+        sync: false
+      - key: CUTLUY_WEBHOOK_MODE
+        value: express
+      - key: CUTLUY_WEBHOOK_SECRET
+        sync: false
+      - key: ABA_API_URL
+        value: https://checkout-sandbox.payway.com.kh
+      - key: FRONTEND_URL
+        sync: false
+      - key: PUBLIC_API_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_CA
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ADMIN_IDS
+        sync: false
+      - key: TELEGRAM_GROUP_ID
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false

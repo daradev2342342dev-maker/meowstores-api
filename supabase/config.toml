@@ -1,0 +1,2 @@
+[functions.cutluy-webhook]
+verify_jwt = false
