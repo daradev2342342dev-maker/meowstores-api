@@ -9,8 +9,6 @@ if (env.RENDER === "true" || env.RENDER_SERVICE_ID) env.NODE_ENV = "production"
 export const local = !env.DATABASE_URL?.trim()
 if (env.NODE_ENV === "production") {
   if (local) throw Error("Set DATABASE_URL to the Supabase Postgres connection string")
-  if (!env.FRONTEND_URL?.startsWith("https://"))
-    throw Error("Set FRONTEND_URL to the HTTPS storefront origin")
 }
 if (!local && (!env.JWT_SECRET || env.JWT_SECRET.length < 32))
   throw Error("Set JWT_SECRET")

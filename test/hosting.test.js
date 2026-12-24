@@ -1,3 +1,4 @@
+import { storefrontOrigin } from "../src/storefront.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
@@ -9,4 +10,13 @@ test("Render refuses embedded database even with a development .env", () => {
   })
   assert.equal(child.status, 1)
   assert.match(child.stderr, /Set DATABASE_URL/)
+})
+
+test("Only a single HTTPS storefront origin enables production CORS", () => {
+  for (const invalid of [undefined, "", " ", "*", "https://*.example.com",
+    "http://localhost:5173", "https://user@shop.example", "https://shop.example/path",
+    "https://shop.example?other", "https://shop.example/#x", "https://shop.example:bad"])
+    assert.equal(storefrontOrigin(invalid), null)
+  assert.equal(storefrontOrigin(" https://Shop.example:443/ "), "https://shop.example")
+  assert.equal(storefrontOrigin("https://shop.example:8443"), "https://shop.example:8443")
 })

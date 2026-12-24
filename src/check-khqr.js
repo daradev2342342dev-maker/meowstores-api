@@ -1,3 +1,4 @@
+import { storefrontOrigin } from "./storefront.js"
 import { cutLuyEndpoint } from "./payments/webhook-url.js"
 import "dotenv/config"
 import { createHmac, randomBytes } from "node:crypto"
@@ -42,7 +43,7 @@ requireSetting("SUPABASE_URL", httpsOrigin)
 requireSetting(
   "FRONTEND_URL",
   (x) =>
-    httpsOrigin(x) ||
+    !x.trim() || Boolean(storefrontOrigin(x)) ||
     (env.NODE_ENV !== "production" &&
       /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(x)),
 )

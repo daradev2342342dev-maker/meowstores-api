@@ -30,7 +30,7 @@ Use [render.yaml](render.yaml) or run `npm ci --omit=dev` and `npm start` at the
 
 Use the start command `node --max-old-space-size=192 src/server.js` to run one API process. This limits V8 old space only. Check total memory in Render metrics. Run the storefront separately and keep tests and the embedded database off the web service.
 
-Set DATABASE_URL to the Supabase Postgres connection string, DATABASE_CA to its trusted CA certificate when needed, and FRONTEND_URL to the actual HTTPS storefront origin. Supply SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and JWT_SECRET through Render. Leave PORT to Render. The API refuses to load the embedded database on Render and uses up to four database connections per process.
+Set DATABASE_URL to the Supabase Postgres connection string, DATABASE_CA to its trusted CA certificate when needed, and FRONTEND_URL to the actual HTTPS storefront origin. Supply SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and JWT_SECRET through Render. Leave PORT to Render. An empty or invalid FRONTEND_URL disables cross-origin browser access while keeping the API available for same-origin proxies and server requests. For a separate frontend, set FRONTEND_URL to its HTTPS origin and build the storefront with VITE_API_URL set to the API origin plus /api. The API refuses to load the embedded database on Render and uses up to four database connections per process.
 
 Use `GET /api/admin/orders?page=1` with admin authentication for 25 orders per page. The response includes items, hasMore and history. Optional filters are search, source, payment and status. Legacy requests without a page return an array limited to the latest 100 matching orders.
 

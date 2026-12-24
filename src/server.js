@@ -1,3 +1,4 @@
+import { storefrontOrigin } from "./storefront.js"
 import { startHistorySync } from "./order-history.js"
 import { readFileSync, watchFile } from "node:fs"
 import { parse } from "dotenv"
@@ -38,11 +39,13 @@ const devOrigins = [
   "http://127.0.0.1:4173",
   "http://localhost:4173",
 ]
-const origins =
-  env.NODE_ENV === "development"
-    ? [...devOrigins, env.FRONTEND_URL].filter(Boolean)
-    : [env.FRONTEND_URL || devOrigins[0]]
-app.use(helmet(), cors({ origin: origins }))
+const storefront = storefrontOrigin(env.FRONTEND_URL)
+const origins = env.NODE_ENV === "development"
+  ? [...devOrigins, env.FRONTEND_URL].filter(Boolean)
+  : storefront ? [storefront] : []
+if (env.NODE_ENV === "production" && !storefront)
+  console.warn("Same-origin only. Set FRONTEND_URL to the HTTPS storefront origin for cross-origin access.")
+app.use(helmet(), cors({ origin: origins.length ? origins : false }))
 // A webhook-only HTTPS reverse proxy may forward the signed raw request.
 // Every storefront and admin route stays behind the loopback restriction.
 app.post(
