@@ -111,6 +111,18 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   assert.equal(availability.missing, undefined)
   const publicState=await (await real(new URL("payments/availability",apiRoot))).json()
   assert.deepEqual(publicState,settings.availability)
+  const [pack] = await (await real(new URL("products", apiRoot))).json()
+  const checkPackage = (total, quantity) => real(new URL(
+    "payments/availability?" + new URLSearchParams({ product_id: pack.id, total, quantity }), apiRoot))
+  const matching = await checkPackage(pack.total, pack.robux_amount)
+  assert.equal(matching.headers.get("cache-control"), "no-store")
+  assert.deepEqual(await matching.json(), publicState)
+  for (const response of [await checkPackage(Number(pack.total)+1, pack.robux_amount),
+    await checkPackage(pack.total, Number(pack.robux_amount)+1)]) {
+    const state = await response.json()
+    assert.equal(state.available, false)
+    assert.equal(state.code, "PACKAGE_CHANGED")
+  }
   assert.equal(publicState.available,false)
   assert.equal(publicState.provider,"cutluy")
   assert.equal(JSON.stringify(publicState).includes("unit-only"),false)

@@ -100,7 +100,10 @@ router.use(rateLimit({ windowMs: 60000, limit: 150 }))
 // The API root is read-only. Existing orders stay behind the guest access checks.
 router.get("/payments/availability",async(req,res)=>{
  const id=z.uuid().optional().parse(req.query.product_id)
- res.json(await availability(id))
+ const expected = id && (req.query.total !== undefined || req.query.quantity !== undefined)
+   ? z.object({ total: z.coerce.number().positive(), quantity: z.coerce.number().int().positive() }).parse(req.query)
+   : undefined
+ res.set("Cache-Control","no-store").json(await availability(id, undefined, expected))
 })
 async function paymentEntry(req, res) {
   res.set("Cache-Control", "no-store")

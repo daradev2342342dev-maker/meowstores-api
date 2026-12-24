@@ -4,6 +4,7 @@ import { controls, paused } from "./controls.js"
 import { providerProbe } from "./probe.js"
 
 const messages = {
+  PACKAGE_CHANGED: "This package changed. Refresh the page to review the new price.",
   READY: "Payments are available.",
   STORE_CLOSED: "The store is closed. Please check back later.",
   CHECKOUT_DISABLED: "Checkout is paused by the store.",
@@ -52,6 +53,8 @@ export function legacyState(data) {
 export async function catalogState(id) {
   const [r] = await q(
     `select count(*)::int as active,
+ max(round(price*(100-discount)/100,2)) as total,
+ max(robux_amount) as quantity,
  count(*) filter(where currency='USD')::int as usd,
  count(*) filter(where currency='USD' and round(price*(100-discount)/100,2)>=0.01 and robux_amount>0)::int as available
  from products where is_active and ($1::uuid is null or id=$1)`,
@@ -129,11 +132,15 @@ export async function prerequisites(stats, id, force = false) {
     if (salesPaused) return "SALES_PAUSED"
   }
 }
-export async function availability(id, settings) {
+export async function availability(id, settings, expected) {
   try {
     const stopped = paused(settings || (await controls()), providerName)
     if (stopped) return outcome(stopped)
-    return outcome(await prerequisites(await catalogState(id), id))
+    const stats = await catalogState(id)
+    if (id && expected && stats.active &&
+        (Number(stats.total) !== expected.total || Number(stats.quantity) !== expected.quantity))
+      return outcome("PACKAGE_CHANGED")
+    return outcome(await prerequisites(stats, id))
   } catch {
     return outcome("DATABASE_UNAVAILABLE")
   }
@@ -160,7 +167,8 @@ export async function requireCheckout(req, res, next) {
 export async function paymentReport() {
   try {
     const s = await controls()
-    const stats = await catalogState()
+    const {active, usd, available} = await catalogState()
+    const stats = {active, usd, available}
     const state = outcome(
       paused(s, providerName) || (await prerequisites(stats)),
     )
