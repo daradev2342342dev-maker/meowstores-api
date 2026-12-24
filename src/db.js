@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
 import { createClient } from "@supabase/supabase-js"
 export const env = process.env
+if (!env.JWT_SECRET) env.JWT_SECRET = env.ADMIN_SESSION_SECRET || ""
 // Never load the embedded WebAssembly database on a hosted instance.
 if (env.RENDER === "true" || env.RENDER_SERVICE_ID) env.NODE_ENV = "production"
 export const local = !env.DATABASE_URL?.trim()
@@ -162,7 +163,7 @@ if (local) {
   await db.exec(
     "create table if not exists local_migrations (name text primary key)",
   )
-  for (const file of ["008_robux_catalog.sql", "009_payment_verification.sql"]) {
+  for (const file of ["008_robux_catalog.sql", "009_payment_verification.sql", "014_store_fields.sql"]) {
     await db.transaction(async (t) => {
       const added = await t.query(
         "insert into local_migrations(name) values ($1) on conflict do nothing returning name",

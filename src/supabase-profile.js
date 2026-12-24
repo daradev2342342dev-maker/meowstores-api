@@ -12,6 +12,7 @@ const action = process.argv[2]
 try {
   if (!Object.hasOwn(actions, action)) throw Error()
   const profile = parse(readFileSync(new URL("../.env.supabase.local", import.meta.url)))
+  if (!profile.JWT_SECRET) profile.JWT_SECRET = profile.ADMIN_SESSION_SECRET || ""
   const project = new URL(profile.SUPABASE_URL)
   const db = new URL(databaseUri(profile.DATABASE_URL))
   const ref = project.hostname.split(".")[0]

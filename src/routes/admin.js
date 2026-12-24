@@ -1,3 +1,4 @@
+import { connection } from "../telegram/connection.js"
 import { lastSignedEventAt } from "../payments/cutluy.js"
 import { cutLuyEndpoint } from "../payments/webhook-url.js"
 import express from "express"
@@ -18,6 +19,7 @@ import {
 import {
   enabled,
   admins,
+  chats,
   notificationsEnabled,
   reconcile,
   providerName,
@@ -61,8 +63,10 @@ export async function listOrders(query) {
       select ${fields},false as local_history from orders o where $1 <> 'local'
         and exists (select 1 from payments p where p.order_id=o.id and p.current_attempt)
       ${archive}
-    ) c where ($2='' or order_status::text=$2) and ($3='' or payment_status::text=$3)
-      and ($4='' or strpos(lower(concat_ws(' ',order_number,roblox_username,roblox_user_id)),lower($4))>0
+    ) c where ($2='' or order_status::text=$2 or ($2='PENDING' and order_status in ('PAID','PENDING PAYMENT')))
+      and ($3='' or payment_status::text=$3 or ($3='SCANNED' and payment_status='PENDING'
+        and not local_history and exists (select 1 from payments s where s.order_id=c.id and s.current_attempt and s.scanned_at is not null)))
+      and ($4='' or strpos(lower(concat_ws(' ',id,order_number,roblox_username,roblox_user_id)),lower($4))>0
         or (not local_history and exists (select 1 from payments a where a.order_id=c.id
           and strpos(lower(concat_ws(' ',a.cutluy_payment_id,a.reference_id)),lower($4))>0)))
     order by created_at desc,id desc limit $5 offset $6
@@ -74,6 +78,10 @@ export async function listOrders(query) {
   return page ? {items,hasMore:rows.length>size,history} : items
 }
 admin.get("/orders", async (req, res) => res.json(await listOrders(req.query)))
+get("reviews", `select r.order_id,o.order_number,r.rating,r.comment,r.is_visible,r.created_at
+  from reviews r join orders o on o.id=r.order_id order by r.created_at desc`)
+change("put", "/reviews/:id", z.object({is_visible:z.boolean()}),
+  (t,id,p) => t("update reviews set is_visible=$1 where order_id=$2 returning order_id",p.is_visible,id))
 get("customers", "select * from profiles order by created_at desc")
 get("products", "select * from products order by robux_amount")
 get(
@@ -86,6 +94,7 @@ admin.get("/telegram/status", async (req, res) =>
     group: env.TELEGRAM_GROUP_ID || "Unset",
     admins,
     bot: Boolean(env.TELEGRAM_BOT_TOKEN),
+    connection: env.NODE_ENV === "test" ? undefined : await connection(chats),
     notificationsEnabled,
     deliveries: await q(`select o.order_number, o.roblox_username, o.robux_amount,
         n.chat_id, n.status, n.retry_count, n.sent_at
@@ -206,7 +215,7 @@ change(
   z.object({
     setting_key: z.enum(["support", "banner", "announcement", "store"]),
     setting_value: z.string().max(500),
-  }),
+  }).refine(p=>p.setting_key !== "store" || ["open","closed"].includes(p.setting_value)),
   (t, id, p) =>
     t(
       "update website_settings set setting_value=$1,updated_at=now() where setting_key=$2 returning id",
@@ -225,6 +234,12 @@ admin.post(
       storage && Buffer.isBuffer(req.body),
       "Configure Supabase Storage first",
     )
+    const bytes = req.body
+    const type = req.get("content-type")
+    const valid = type === "image/png" ? bytes.subarray(0,8).toString("hex")==="89504e470d0a1a0a" :
+      type === "image/jpeg" ? bytes.subarray(0,3).toString("hex")==="ffd8ff" :
+      type === "image/webp" && bytes.toString("ascii",0,4)==="RIFF" && bytes.toString("ascii",8,12)==="WEBP"
+    ensure(valid,"The image does not match its file type.",415)
     const path = randomUUID()
     const { error } = await storage.upload(path, req.body, {
       contentType: req.get("content-type"),

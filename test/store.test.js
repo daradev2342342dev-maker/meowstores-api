@@ -312,7 +312,12 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   mode = "ok"
   const saved = await submit({ ...order, roblox_display_name: "tampered" }, 201)
   const auth = { "x-order-code": saved.access_code }
-  const again = await submit(order, 201)
+  const retryHeaders = {...guest, "Idempotency-Key":"c".repeat(64)}
+  const again = await call("orders","POST",order,null,201,retryHeaders)
+  const recovered = await call("orders","POST",order,null,201,retryHeaders)
+  assert.equal(recovered.id,again.id)
+  assert.equal(recovered.access_code,again.access_code)
+  assert.equal(recovered.reused,true)
   assert.notEqual(saved.access_code, again.access_code)
   const lookup = { order_number: saved.order_number }
   await call("orders/track", "POST", lookup, null, 403)
@@ -477,6 +482,36 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   assert.equal((await get("admin/orders"))[0].payment_status, "PENDING")
   assert.equal((await q("select * from telegram_notifications")).length, 0)
   assert.equal((await get("admin/logs")).length, 2)
+  assert.equal((await get("staff/me")).role,"admin")
+  assert.equal((await get("admin/orders?page=1&search="+saved.id)).items[0].id,saved.id)
+  assert.deepEqual((await get("admin/orders?page=1&payment=SCANNED")).items,[])
+  assert.deepEqual(await get("admin/reviews"),[])
+  await call("admin/reviews","GET",null,null,401)
+  await call("admin/reviews/"+saved.id,"PUT",{is_visible:false},a.token,409)
+  await call("reviews","POST",{order_id:saved.id,rating:5,comment:"Unpaid"},null,400,auth)
+  await call("reviews","POST",{order_id:saved.id,rating:6,comment:"Invalid"},null,400,auth)
+  assert.deepEqual(await get("reviews"),[])
+  const ticket = (await get("admin/tickets"))[0]
+  await call("admin/tickets/"+ticket.id,"PUT",{reply:"Please check again"},a.token,204)
+  assert.equal((await call("tickets","GET",null,null,200,guest))[0].status,"ANSWERED")
+  const me = (await get("admin/customers")).find(p=>p.email===body.email)
+  await call("admin/customers/"+me.id,"PUT",{role:"customer"},a.token,400)
+  await call("admin/settings","PUT",{setting_key:"store",setting_value:"offline"},a.token,400)
+  await call("admin/settings","PUT",{setting_key:"store",setting_value:"open"},a.token,204)
+  await call("admin/image","POST",{},a.token,400)
+  await call("admin/orders/"+saved.id+"/check","POST",{},null,401)
+  const pkg = {price:2,discount:0,robux_amount:987,image_url:"/coin.svg",is_active:true}
+  await call("admin/products","POST",pkg,a.token,204)
+  const added = (await get("admin/products")).find(p=>p.robux_amount===987)
+  assert.equal((await get("products/"+added.id)).currency,"USD")
+  await call("admin/products/"+added.id,"DELETE",{},a.token,204)
+  await call("products/"+added.id,"GET",null,null,404)
+  await call("payments/aba/callback","POST",{},null,401)
+  await call("payments/aba/create","POST",{},null,400,auth)
+  await call("payments/retry","POST",{},null,400,auth)
+  await call("payments/cutluy/create","POST",{},null,400,auth)
+  await call("payments/cutluy/status/invalid","GET",null,null,404,auth)
+  await call("payments/"+again.id+"/session","GET",null,null,404,auth)
   await call("staff/logout", "POST", {}, a.token, 204)
   await call("staff/me", "GET", null, a.token, 401)
 })
@@ -509,6 +544,11 @@ test("Supabase migration with isolated auth and storage schemas and unprivileged
   const { databaseState, installFresh } = await import("../src/setup-lib.js")
   assert.equal(await databaseState(read), "fresh")
   await installFresh(read, (sql) => db.exec(sql))
+  for (const file of ["014_store_fields.sql","015_staff_views.sql"]) {
+    await db.exec(readFileSync(new URL("../database/migrations/"+file,import.meta.url),"utf8"))
+  }
+  await read("select payment_id,attempt_number,status,error_message from payment_attempts limit 0")
+  await read("select order_id,updated_at from tickets limit 0")
   assert.equal(await databaseState(read), "existing")
   await assert.rejects(
     installFresh(read, (sql) => db.exec(sql)),

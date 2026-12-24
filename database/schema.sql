@@ -14,5 +14,7 @@ begin;
 \ir migrations/011_local_order_history.sql
 \ir migrations/012_all_orders.sql
 \ir migrations/013_payment_attempts_view.sql
+\ir migrations/014_store_fields.sql
+\ir migrations/015_staff_views.sql
 \ir policies.sql
 commit;

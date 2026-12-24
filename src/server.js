@@ -1,3 +1,5 @@
+import { handleApiError } from "./middleware/errors.js"
+import { supportRoutes } from "./routes/support.js"
 import { storefrontOrigin, rootHandler } from "./storefront.js"
 import { startHistorySync } from "./order-history.js"
 import { readFileSync, watchFile } from "node:fs"
@@ -51,6 +53,11 @@ if (env.NODE_ENV === "production") {
   if (!storefront && env.FRONTEND_URL?.trim())
     console.warn("Invalid FRONTEND_URL ignored. Cross-origin browser access disabled.")
 }
+if (env.REQUEST_LOGS === "true") app.use((req,res,next) => {
+  const start = Date.now()
+  res.once("finish", () => console.info("[API]",req.method,req.route?.path || "unmatched",res.statusCode,Date.now()-start,"ms"))
+  next()
+})
 app.use(helmet(), cors({ origin: origins.length ? origins : false }))
 // A webhook-only HTTPS reverse proxy may forward the signed raw request.
 // Every storefront and admin route stays behind the loopback restriction.
@@ -180,7 +187,7 @@ router.get("/settings", async (req, res) => {
 router.get("/reviews", async (req, res) =>
   res.json(
     await q(
-      "select rating,comment from reviews join orders on order_id=orders.id where order_status='COMPLETED' order by reviews.created_at desc limit 6",
+      "select rating,comment from reviews join orders on order_id=orders.id where reviews.is_visible and order_status='COMPLETED' order by reviews.created_at desc limit 6",
     ),
   ),
 )
@@ -299,7 +306,9 @@ router.post("/orders", limitLookup, async (req, res) => {
   const resumeToken = providerName !== "CUTLUY" ? null : requestKey
     ? createHmac("sha256", key).update("guest-order-v1:" + requestKey).digest("hex")
     : randomBytes(32).toString("hex")
-  const code = resumeToken ? checkoutCode(resumeToken) : issueCode()
+  const code = resumeToken ? checkoutCode(resumeToken) : requestKey
+    ? checkoutCode(createHmac("sha256", key).update("aba-order-v1:" + requestKey).digest("hex"))
+    : issueCode()
   console.info("[ORDER] Creating order")
   const order = await tx(async (t) => {
     const [s] = await t(
@@ -329,7 +338,7 @@ router.post("/orders", limitLookup, async (req, res) => {
       user.avatarUrl,
     )
     if (!o) {
-      ensure(requestKey && resumeToken, "Retry checkout.", 409)
+      ensure(requestKey, "Retry checkout.", 409)
       const [existing] = await t(
         "select id,order_number from orders where access_code_hash=$1 and product_id=$2 and roblox_id=$3 and total_price=$4 and robux_amount=$5",
         digest(code), product_id, user.id, p.total, p.robux_amount,
@@ -380,15 +389,6 @@ async function owned(req, id = req.params.id, missingStatus = 404) {
   }
 }
 router.get("/orders/:id", async (req, res) => res.json(await owned(req)))
-router.post("/payments/aba/create", async (req, res) =>
-  res.json({
-    qr: await createQR(
-      req.guest,
-      z.uuid().parse(req.body.order_id),
-      req.body.transaction_id,
-    ),
-  }),
-)
 const paymentAction = z.object({
   order_id: z.uuid(),
   transaction_id: z
@@ -400,6 +400,10 @@ const actionLimit = rateLimit({
   windowMs: 60000,
   limit: 15,
   message: { error: "Please wait a minute and check your order." },
+})
+router.post("/payments/aba/create", actionLimit, async (req,res) => {
+  const {order_id,transaction_id} = paymentAction.partial({transaction_id:true}).parse(req.body)
+  res.json({qr:await createQR(req.guest,order_id,transaction_id)})
 })
 router.post("/payments/cutluy/create", actionLimit, async (req, res) => {
   const { order_id, transaction_id } = paymentAction.parse(req.body)
@@ -442,15 +446,15 @@ router.get("/payments/:id/session", async (req, res) => {
   let order = await owned(req)
   if (
     order.provider !== "CUTLUY" ||
-    !order.payment_available ||
     order.payment_status !== "PENDING" ||
     !order.requested_at
   ) {
     return res.json({ order })
   }
-  await reconcile(order.transaction_id)
+  if (verifyCutLuy) await reconcile(order.transaction_id)
   order = await owned(req)
   if (
+    !order.payment_available ||
     order.payment_status !== "PENDING" ||
     order.scanned_at ||
     order.confirming ||
@@ -504,79 +508,9 @@ router.get(["/payments/:id/status", "/orders/:id/status"], async (req, res) => {
   }
   res.json(current)
 })
-router.get("/tickets", async (req, res) =>
-  res.json(
-    await q(
-      "select id,subject,message,reply,status,created_at from support_tickets where guest_key=$1 order by created_at desc",
-      req.guest,
-    ),
-  ),
-)
-router.post("/tickets", async (req, res) => {
-  const p = z
-    .object({
-      subject: z.string().trim().min(1).max(120),
-      message: z.string().trim().min(1).max(2000),
-    })
-    .parse(req.body)
-  await q(
-    "insert into support_tickets(guest_key,subject,message) values($1,$2,$3)",
-    req.guest,
-    p.subject,
-    p.message,
-  )
-  res.sendStatus(201)
-})
-router.post("/reviews", async (req, res) => {
-  const p = z
-    .object({
-      order_id: z.uuid(),
-      rating: z.int().min(1).max(5),
-      comment: z.string().trim().min(1).max(400),
-    })
-    .parse(req.body)
-  ensure(
-    (
-      await q(
-        "insert into reviews select id,$1,$2,now() from orders where id=$3 and coalesce(access_code_hash,guest_key)=$4 and order_status='COMPLETED' returning order_id",
-        p.rating,
-        p.comment,
-        p.order_id,
-        req.guest,
-      )
-    ).length,
-  )
-  res.sendStatus(201)
-})
-app.use((err, req, res, next) => {
-  const status =
-    err.http ||
-    (err instanceof z.ZodError
-      ? 400
-      : err.code === "23505"
-        ? 409
-        : err.status || 500)
-  if (status >= 500) console.error("[API]", req.method, req.route?.path || "request", status, err.code || err.name)
-  if (!err.http && req.method === "POST" && req.route?.path === "/orders" && status >= 500) {
-    const reason = {
-      "42501": "Order storage denied the write. Contact support.",
-      "23503": "The selected package is no longer available.",
-      "42703": "The order database needs an update. Contact support.",
-      "42P01": "The order database needs an update. Contact support.",
-    }[err.code]
-    return res.status(status).json({code:"ORDER_WRITE_FAILED", error: reason ||
-      "Could not confirm the order. Retry this checkout to recover it."})
-  }
-  res.status(status).json({
-    error: err.http
-      ? err.message
-      : status === 409
-        ? "Record already exists"
-        : status === 400
-          ? "Check the submitted fields"
-          : "Request failed. Please try again.",
-  })
-})
+supportRoutes(router)
+router.use((_req,res) => res.status(404).json({error:"API route not found"}))
+app.use(handleApiError)
 if (env.NODE_ENV !== "test") {
   app.listen(env.PORT || 5051, local || env.NODE_ENV === "development" ? "127.0.0.1" : "0.0.0.0", () =>
     console.log("Meow Store API ready", local ? "embedded" : "Supabase", Math.ceil(process.memoryUsage().rss / 1048576), "MiB RSS"),

@@ -428,7 +428,7 @@ async function applyStatus(payment, status) {
     if (localLookup && p.provider === "CUTLUY" && status === "PAID")
       await t("update payments set local_lookup_at=now() where id=$1", p.id)
     await t(
-      "update payments set current_attempt=true,status=$1,verified_at=now(),approved_at=coalesce($3,approved_at),qr=null where id=$2",
+      "update payments set current_attempt=true,status=$1,error_message=case when $1='FAILED' then 'Payment failed at provider' else null end,verified_at=now(),approved_at=coalesce($3,approved_at),qr=null where id=$2",
       status,
       p.id,
       status === "PAID" ? payment.approved_at || null : null,
@@ -531,7 +531,7 @@ export async function callback(req, res) {
         req.body.merchant_id === env.ABA_MERCHANT_ID),
   )
   const [payment] = await q(
-    "select amount, merchant_id, requested_at from payments where provider='ABA PAYWAY' and transaction_id=$1",
+    "select amount, merchant_id, requested_at, status from payments where provider='ABA PAYWAY' and transaction_id=$1",
     req.body.tran_id,
   )
   ensure(
@@ -546,6 +546,8 @@ export async function callback(req, res) {
         Number(req.body.amount) === Number(payment.amount)),
     "Callback amount mismatch",
   )
-  await reconcile(req.body.tran_id, true)
+  ensure(req.body.currency === undefined || req.body.currency === "USD", "Callback currency mismatch")
+  // A later PayWay callback may report a refund. The transaction guard deduplicates paid events.
+  if (payment.status !== "REFUNDED") await reconcile(req.body.tran_id, true)
   res.sendStatus(200)
 }

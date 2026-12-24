@@ -4,6 +4,7 @@ import "dotenv/config"
 import { createHmac, randomBytes } from "node:crypto"
 import { existsSync } from "node:fs"
 const env = process.env
+if (!env.JWT_SECRET) env.JWT_SECRET = env.ADMIN_SESSION_SECRET || ""
 if (
   env.NODE_ENV === "development" &&
   !env.DATABASE_URL &&
