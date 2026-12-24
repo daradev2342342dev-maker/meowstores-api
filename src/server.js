@@ -17,6 +17,7 @@ import {
   enabled,
   providerName,
   cutLuyEnabled,
+  khqrMissing,
   localQr,
   reloadLocalTelegram,
   createCutLuySession,
@@ -90,6 +91,14 @@ router.post("/payments/aba/callback", callback)
 router.post("/telegram/webhook", webhook)
 router.use(rateLimit({ windowMs: 60000, limit: 150 }))
 // The API root is read-only. Existing orders stay behind the guest access checks.
+function availability(store) {
+  // Keep detailed configuration and credential names inside the staff dashboard.
+  if (store !== "open") return "STORE_CLOSED"
+  if (enabled) return "READY"
+  if (providerName === "CUTLUY" && khqrMissing.length === 1 && khqrMissing[0] === "AUTHORIZED_SALES")
+    return "SALES_PAUSED"
+  return "SETUP_REQUIRED"
+}
 async function paymentEntry(req, res) {
   res.set("Cache-Control", "no-store")
   const id = z.uuid().optional().parse(req.query.id)
@@ -103,6 +112,7 @@ async function paymentEntry(req, res) {
   res.json({
     paymentProvider: providerName,
     checkout: enabled && store?.setting_value === "open",
+    checkoutState: availability(store?.setting_value),
     products: "/api/products",
   })
 }
@@ -152,23 +162,21 @@ router.get("/products/:id", async (req, res) => {
   ensure(p, "Unknown package", 404)
   res.json(p)
 })
-router.get("/settings", async (req, res) =>
+router.get("/settings", async (req, res) => {
+  const settings = Object.fromEntries(
+    (await q("select * from website_settings")).map(x => [x.setting_key, x.setting_value]),
+  )
   res.json({
     logo: "/meow-store.png",
-
-    ...Object.fromEntries(
-      (await q("select * from website_settings")).map((x) => [
-        x.setting_key,
-        x.setting_value,
-      ]),
-    ),
-    checkout: enabled,
+    ...settings,
+    checkout: enabled && settings.store === "open",
+    checkoutState: availability(settings.store),
     localQr,
     paymentProvider: providerName,
     local,
     storage: !local,
-  }),
-)
+  })
+})
 router.get("/reviews", async (req, res) =>
   res.json(
     await q(
