@@ -1,3 +1,4 @@
+import { lastSignedEventAt } from "../payments/cutluy.js"
 import { cutLuyEndpoint } from "../payments/webhook-url.js"
 import express from "express"
 import { z } from "zod"
@@ -94,6 +95,8 @@ admin.get("/telegram/status", async (req, res) =>
     local,
     checkout: enabled,
     provider: providerName,
+    signedEventAt: providerName === "CUTLUY" && env.CUTLUY_WEBHOOK_MODE !== "supabase"
+      ? lastSignedEventAt : undefined,
     webhookUrl: providerName === "CUTLUY" ? cutLuyEndpoint(env) : null,
     missing: providerName === "CUTLUY"
       ? [...khqrMissing.filter((name) => name !== "TELEGRAM_BOT_TOKEN"),

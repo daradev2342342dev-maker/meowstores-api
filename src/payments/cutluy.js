@@ -244,6 +244,8 @@ export async function cutLuyCard(id) {
     expires_at: p.expires_at,
   }
 }
+// Admin diagnostics only. A valid signature alone never authorizes a sale or fulfillment.
+export let lastSignedEventAt = null
 export function cutLuyWebhook(reconcile) {
   return async (req, res) => {
     ensure(
@@ -281,6 +283,8 @@ export function cutLuyWebhook(reconcile) {
         validId(data.id),
       "Invalid payment event",
     )
+    lastSignedEventAt = new Date().toISOString()
+    console.info("CutLuy event signature verified", event.type)
     const [p] = await q(
       "select * from payments where provider='CUTLUY' and external_id=$1",
       data.id,

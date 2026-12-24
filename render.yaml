@@ -13,7 +13,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: AUTHORIZED_SALES
-        value: "false"
+        sync: false
       - key: PAYMENT_PROVIDER
         value: cutluy
       - key: CUTLUY_API_URL

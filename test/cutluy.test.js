@@ -90,6 +90,18 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   assert.equal((await ping("wrong")).status, 401)
   assert.equal((await (await ping(sign(probe))).json()).nonce, "a".repeat(32))
   assert.equal((await q("select * from payments")).length, 0)
+  const webhook = await import("../src/payments/cutluy.js")
+  assert.equal(webhook.lastSignedEventAt, null)
+  const sample = JSON.stringify({type:"payment.scanned",data:{payment:{id:"unknown",status:"scanned"}}})
+  const send = signature => real(url, {
+    method: "POST",
+    headers: {"Content-Type":"application/json","X-CutLuy-Signature":signature},
+    body: sample,
+  })
+  assert.equal((await send("invalid")).status, 401)
+  assert.equal(webhook.lastSignedEventAt, null)
+  assert.equal((await send(sign(sample))).status, 404)
+  assert.ok(Date.parse(webhook.lastSignedEventAt))
   const apiRoot = new URL("/api/", url)
   const settings = await (await real(new URL("settings", apiRoot))).json()
   assert.equal(settings.checkout, false)
