@@ -33,15 +33,45 @@ get("dashboard", history ? "select live.*, (select count(*) from meow_private.lo
 const orderList =
   "select o.id,o.order_number,o.roblox_username,o.roblox_id,o.roblox_user_id,o.roblox_display_name,o.roblox_avatar_url,o.roblox_verified,o.roblox_verified_at,o.robux_amount,o.total_price,o.payment_status,o.order_status,o.delivery_notes,o.internal_notes,o.created_at,o.updated_at,coalesce(u.email,'Guest') email,p.transaction_id,p.external_id,p.checked_at,p.approved_at,p.completed_event_at,p.scanned_at,p.expires_at,p.status,p.verified_at,p.provider,(select json_agg(json_build_object('attempt',a.attempt,'provider',a.provider,'cutluy_payment_id',a.cutluy_payment_id,'reference_id',a.reference_id,'amount',a.amount,'currency',a.currency,'payment_status',a.payment_status,'created_at',a.created_at,'expires_at',a.expires_at,'approved_at',a.approved_at,'verified_at',a.verified_at) order by a.attempt desc) from payments a where a.order_id=o.id) attempts,(select json_agg(json_build_object('chat',chat_id,'status',status,'retries',retry_count)) from telegram_notifications where order_id=o.id) notifications" +
     join +
-    "left join profiles u on u.id=o.user_id order by o.created_at desc"
-admin.get("/orders", async (req, res) => {
-  const rows = await q(orderList)
-  if (!history) return res.json(rows)
-  const copies = await q(`select id,order_number,roblox_username,roblox_user_id::text,
-    roblox_verified,robux_amount,total_price,payment_status,order_status,created_at,
-    updated_at,synced_at,true as local_history from meow_private.local_order_history`)
-  res.json([...rows, ...copies].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)))
+    "left join profiles u on u.id=o.user_id where o.id=page.id and not page.local_history"
+const orderFilters = z.object({
+  page: z.coerce.number().int().min(1).max(1000000).optional(),
+  source: z.enum(["", "live", "local"]).default(""),
+  search: z.string().trim().max(128).default(""),
+  status: z.string().max(32).default(""),
+  payment: z.string().max(32).default(""),
 })
+// Page lightweight keys before collecting payment attempts and notification details.
+export async function listOrders(query) {
+  const {page, source, search, status, payment} = orderFilters.parse(query)
+  const size = page ? 25 : 100
+  const fields = "id,created_at,order_number,roblox_username,roblox_user_id,payment_status,order_status"
+  const archive = history ? `union all select ${fields},true as local_history
+    from meow_private.local_order_history h where $1 <> 'live'
+    and not exists (select 1 from orders o where o.id=h.id)` : ""
+  const details = history ? `union all select row_to_json(copy) from (
+    select id,order_number,roblox_username,roblox_user_id::text,
+      roblox_verified,robux_amount,total_price,payment_status,order_status,created_at,
+      updated_at,synced_at,true as local_history from meow_private.local_order_history
+      where id=page.id and page.local_history) copy` : ""
+  const rows = await q(`with page as materialized (
+    select id,created_at,local_history from (
+      select ${fields},false as local_history from orders o where $1 <> 'local'
+        and exists (select 1 from payments p where p.order_id=o.id and p.current_attempt)
+      ${archive}
+    ) c where ($2='' or order_status::text=$2) and ($3='' or payment_status::text=$3)
+      and ($4='' or strpos(lower(concat_ws(' ',order_number,roblox_username,roblox_user_id)),lower($4))>0
+        or (not local_history and exists (select 1 from payments a where a.order_id=c.id
+          and strpos(lower(concat_ws(' ',a.cutluy_payment_id,a.reference_id)),lower($4))>0)))
+    order by created_at desc,id desc limit $5 offset $6
+  ) select d.item from page cross join lateral (
+    select row_to_json(live) as item from (${orderList}) live ${details}
+  ) d order by page.created_at desc,page.id desc`,
+    source,status,payment,search,size+1,((page || 1)-1)*size)
+  const items = rows.slice(0,size).map(row => row.item)
+  return page ? {items,hasMore:rows.length>size,history} : items
+}
+admin.get("/orders", async (req, res) => res.json(await listOrders(req.query)))
 get("customers", "select * from profiles order by created_at desc")
 get("products", "select * from products order by robux_amount")
 get(

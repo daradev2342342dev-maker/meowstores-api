@@ -9,7 +9,7 @@
     "setup:telegram": "node src/telegram/pair.js",
     "setup:khqr": "node src/setup-khqr.js",
     "check:khqr": "node src/check-khqr.js",
-    "start": "node src/server.js",
+    "start": "node --max-old-space-size=192 src/server.js",
     "dev:supabase": "node src/supabase-profile.js server",
     "admin:supabase": "node src/supabase-profile.js admin",
     "check:supabase": "node src/supabase-profile.js check",

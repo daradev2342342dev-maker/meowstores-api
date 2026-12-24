@@ -3,7 +3,7 @@ services:
     name: meowstores-api
     runtime: node
     buildCommand: npm ci --omit=dev
-    startCommand: npm start
+    startCommand: node --max-old-space-size=192 src/server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION

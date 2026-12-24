@@ -431,7 +431,7 @@ app.use((err, req, res, next) => {
 })
 if (env.NODE_ENV !== "test") {
   app.listen(env.PORT || 5051, local || env.NODE_ENV === "development" ? "127.0.0.1" : "0.0.0.0", () =>
-    console.log("Meow Store API ready"),
+    console.log("Meow Store API ready", local ? "embedded" : "Supabase", Math.ceil(process.memoryUsage().rss / 1048576), "MiB RSS"),
   )
   if (localQr) {
     const settingsFile = new URL("../.env", import.meta.url)

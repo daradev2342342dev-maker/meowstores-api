@@ -26,6 +26,14 @@ To use a separate development profile on port 5052, put the database settings an
 
 Use [render.yaml](render.yaml) or run `npm ci --omit=dev` and `npm start` at the repository root with NODE_ENV=production, a Supabase connection and an HTTPS FRONTEND_URL. Configure secrets in your hosting environment. The health endpoint is /api/health.
 
+### Render with 512 MiB
+
+Use the start command `node --max-old-space-size=192 src/server.js` to run one API process. This limits V8 old space only. Check total memory in Render metrics. Run the storefront separately and keep tests and the embedded database off the web service.
+
+Set DATABASE_URL to the Supabase Postgres connection string, DATABASE_CA to its trusted CA certificate when needed, and FRONTEND_URL to the actual HTTPS storefront origin. Supply SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and JWT_SECRET through Render. Leave PORT to Render. The API refuses to load the embedded database on Render and uses up to four database connections per process.
+
+Use `GET /api/admin/orders?page=1` with admin authentication for 25 orders per page. The response includes items, hasMore and history. Optional filters are search, source, payment and status. Legacy requests without a page return an array limited to the latest 100 matching orders.
+
 - For CutLuy, configure the signed endpoint at /api/webhooks/cutluy or follow the [Supabase Edge Function guide](supabase/DEPLOY.md). Use `npm run check:khqr` to check readiness.
 - Use `npm run setup:telegram` to configure staff notifications. Production must have its own environment settings.
 - Keep AUTHORIZED_SALES=false until authorized for live sales and ready to accept verified payments. In production, CutLuy requires a signed completion event and an authenticated provider lookup. Robux fulfillment remains manual.

@@ -316,6 +316,11 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   assert.equal(record.roblox_avatar_url, verified.user.avatarUrl)
   const [adminOrder] = await get("admin/orders")
   assert.equal(adminOrder.roblox_verified, true)
+  const firstPage = await get("admin/orders?page=1&search=roblox&payment=PENDING")
+  assert.equal(firstPage.items[0].id, adminOrder.id)
+  assert.equal(firstPage.hasMore, false)
+  assert.deepEqual((await get("admin/orders?page=2")).items, [])
+  assert.deepEqual((await get("admin/orders?page=1&source=local")).items, [])
   await assert.rejects(
     q("update orders set roblox_username='other' where id=$1", saved.id),
   )

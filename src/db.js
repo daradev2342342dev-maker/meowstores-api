@@ -3,13 +3,15 @@ import postgres from "postgres"
 import { readFileSync } from "node:fs"
 import { randomBytes } from "node:crypto"
 import { createClient } from "@supabase/supabase-js"
-export const env = process.env,
-  local = !env.DATABASE_URL
-if (
-  env.NODE_ENV === "production" &&
-  (local || !env.FRONTEND_URL?.startsWith("https://"))
-)
-  throw Error("Production needs Supabase and HTTPS frontend")
+export const env = process.env
+// Never load the embedded WebAssembly database on a hosted instance.
+if (env.RENDER === "true" || env.RENDER_SERVICE_ID) env.NODE_ENV = "production"
+export const local = !env.DATABASE_URL?.trim()
+if (env.NODE_ENV === "production") {
+  if (local) throw Error("Set DATABASE_URL to the Supabase Postgres connection string")
+  if (!env.FRONTEND_URL?.startsWith("https://"))
+    throw Error("Set FRONTEND_URL to the HTTPS storefront origin")
+}
 if (!local && (!env.JWT_SECRET || env.JWT_SECRET.length < 32))
   throw Error("Set JWT_SECRET")
 export const key = env.JWT_SECRET || randomBytes(48).toString("hex")
@@ -180,6 +182,9 @@ if (local) {
   await db.exec(readFileSync(new URL("./local-cutluy.sql", import.meta.url), "utf8"))
 } else
   db = postgres(env.DATABASE_URL, {
+    max: 4,
+    idle_timeout: 20,
+    connect_timeout: 10,
     prepare: false,
     ssl: {
       rejectUnauthorized: true,
