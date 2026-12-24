@@ -8,14 +8,17 @@ function harness({event=true, extra=false, wrongRepo=false, badSignature=false}=
   const changes=[], modes=[]
   const service={id:"srv-store",ownerId:"owner",branch:"main",
     repo:wrongRepo?"other":"https://github.com/daradev2342342dev-maker/meowstores-api",
-    serviceDetails:{url:"https://meowstores.onrender.com"}}
+    serviceDetails:{url:"https://meowstores-api.onrender.com"}}
   let enabled=false, secret, deployed=false
   async function request(url,options) {
     const {hostname,pathname}=new URL(url)
     assert.equal(options.redirect,"error")
     if(hostname==="api.render.com"){
       assert.equal(options.headers.Authorization,"Bearer management")
-      if(pathname==="/v1/services")return Response.json([{service}])
+      if(pathname==="/v1/services"){
+        assert.equal(new URL(url).searchParams.get("name"),"meowstores-api")
+        return Response.json([{service}])
+      }
       if(pathname==="/v1/logs")return Response.json({logs:event?[{timestamp:new Date().toISOString(),message:"CutLuy event signature verified payment.scanned"}]:[]})
       if(options.method==="PUT"){
         const name=pathname.split("/").pop(),{value}=JSON.parse(options.body)
@@ -30,7 +33,7 @@ function harness({event=true, extra=false, wrongRepo=false, badSignature=false}=
       }
       if(pathname.endsWith("/deploys/dep-one")){deployed=true;return Response.json({status:"live"})}
     }
-    assert.equal(hostname,"meowstores.onrender.com")
+    assert.equal(hostname,"meowstores-api.onrender.com")
     assert.equal(options.headers?.Authorization,undefined)
     if(pathname==="/api/payment")return Response.json({paymentProvider:"CUTLUY",checkout:enabled,checkoutState:enabled?"READY":deployed&&!extra?"SALES_PAUSED":"SETUP_REQUIRED"})
     if(pathname==="/api/payments/availability") {
@@ -64,7 +67,7 @@ test("setup only writes designated checkout fields to the matched service",async
   await run()
   assert.deepEqual(modes,["build_and_deploy","deploy_only"])
   assert.deepEqual(changes,[
-    ["AUTHORIZED_SALES","false"],["PUBLIC_API_URL","https://meowstores.onrender.com"],
+    ["AUTHORIZED_SALES","false"],["PUBLIC_API_URL","https://meowstores-api.onrender.com"],
     ["CUTLUY_WEBHOOK_MODE","express"],["CUTLUY_WEBHOOK_SECRET","signing"],["AUTHORIZED_SALES","true"],
   ])
 })

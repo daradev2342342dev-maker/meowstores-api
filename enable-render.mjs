@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url"
 import { existsSync, readFileSync } from "node:fs"
 import { parseEnv } from "node:util"
 
-const origin = "https://meowstores.onrender.com"
+const origin = "https://meowstores-api.onrender.com"
 const endpoint = origin + "/api/webhooks/cutluy"
 const render = "https://api.render.com/v1/services"
 const repo = "https://github.com/daradev2342342dev-maker/meowstores-api"
@@ -30,7 +30,7 @@ export async function activate(key, secret, request = fetch, sleep = wait, repor
     return response.json()
   }
   const state = () => publicRead("payment")
-  const service = (await manage("?name=meowstores&type=web_service")).find(
+  const service = (await manage("?name=meowstores-api&type=web_service")).find(
     x => x.service?.serviceDetails?.url === origin)?.service
   check(service && /^srv-[a-zA-Z0-9-]+$/.test(service.id) && service.branch === "main" &&
     service.repo?.replace(/\.git$/, "") === repo, "No matching meowstores web service on the expected main branch. No changes made.")
@@ -111,7 +111,7 @@ export async function activate(key, secret, request = fetch, sleep = wait, repor
   const after = await state()
   check(after.checkout && after.checkoutState === "READY" && after.paymentProvider === "CUTLUY" && await signedProbe(),
     "The final check did not pass. Review Render before taking payments.")
-  report("Pay Now is enabled on meowstores.onrender.com. No order or payment was created.")
+  report("Pay Now is enabled on meowstores-api.onrender.com. No order or payment was created.")
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

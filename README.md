@@ -40,6 +40,6 @@ Use `GET /api/admin/orders?page=1` with admin authentication for 25 orders per p
 
 ## Enable CutLuy checkout on Render
 
-Run `npm run setup:render` locally only when authorized to enable live sales on meowstores.onrender.com. Register `https://meowstores.onrender.com/api/webhooks/cutluy` in CutLuy first. The command prompts privately for the Render API key and endpoint signing secret. It can also read RENDER_API_KEY from .env.render.local and CUTLUY_WEBHOOK_SECRET from .env.render in this directory. Keep both files private.
+Run `npm run setup:render` locally only when authorized to enable live sales on meowstores-api.onrender.com. Register `https://meowstores-api.onrender.com/api/webhooks/cutluy` in CutLuy first. The command prompts privately for the Render API key and endpoint signing secret. It can also read RENDER_API_KEY from .env.render.local and CUTLUY_WEBHOOK_SECRET from .env.render in this directory. Keep both files private.
 
 The helper checks the service, repository, branch and Supabase connection. When setup is incomplete it pauses sales and builds the latest main branch. Send a CutLuy webhook test when prompted. Activation requires a valid signature, a verified delivery in Render logs and checkout readiness. The helper enables sales and checks the deployed API again. A push alone does not run this command.
