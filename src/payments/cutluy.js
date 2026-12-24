@@ -195,6 +195,17 @@ export async function cutLuyStatus(p, localLookup = false) {
       "Missing CutLuy approval time",
       502,
     )
+  }
+  const [recorded] = await q(
+    `update payments set provider_checked_at=now(),provider_status=$1
+      where id=$2 and external_id=$3 and transaction_id=$4 and order_id=$5 and amount=$6 and currency='USD'
+      and checked_at is not distinct from $7::timestamptz
+      returning id`,
+    status.toUpperCase(),p.id,p.external_id,p.transaction_id,p.order_id,p.amount,p.check_stamp,
+  )
+  if (!recorded) return "PENDING"
+  p.provider_status = status.toUpperCase()
+  if (status === "paid") {
     if (p.completed_event_at || localLookup) {
       p.approved_at = data.approved_at
       return "PAID"
@@ -291,11 +302,15 @@ export function cutLuyWebhook(reconcile) {
     lastSignedEventAt = new Date().toISOString()
     console.info("CutLuy event signature verified", event.type)
     const [p] = await q(
-      "select * from payments where provider='CUTLUY' and external_id=$1",
+      `select p.* from payments p join orders o on o.id=p.order_id
+        where p.provider='CUTLUY' and p.external_id=$1 and p.amount=o.total_price
+          and p.requested_at is not null and p.transaction_id=o.order_number ||
+          case when p.attempt=1 then '' else 'R' || p.attempt::text end`,
       data.id,
     )
     ensure(p, "Unknown CutLuy payment", 404)
     validateCutLuy(data, p)
+    await q("insert into cutluy_events(payment_id,event_type) values($1,$2) on conflict do nothing",p.id,event.type)
     // Persist authenticated completion evidence so a transient lookup failure can be retried.
     if (
       data.status === "paid" &&

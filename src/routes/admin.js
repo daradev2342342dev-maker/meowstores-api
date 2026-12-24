@@ -1,5 +1,4 @@
-import { connection } from "../telegram/connection.js"
-import { lastSignedEventAt } from "../payments/cutluy.js"
+import { systemRoutes, telegram, paymentEvidence } from "./system.js"
 import { cutLuyEndpoint } from "../payments/webhook-url.js"
 import express from "express"
 import { z } from "zod"
@@ -19,7 +18,6 @@ import {
 import {
   enabled,
   admins,
-  chats,
   notificationsEnabled,
   reconcile,
   providerName,
@@ -30,12 +28,13 @@ admin.use((req, res, next) => {
   ensure(req.user.role === "admin", "Admin required", 403)
   next()
 })
+systemRoutes(admin)
 const get = (path, sql) =>
   admin.get("/" + path, async (req, res) => res.json(await q(sql)))
 const history = !local && env.SHOW_LOCAL_ORDER_HISTORY === "true"
 get("dashboard", history ? "select live.*, (select count(*) from meow_private.local_order_history) as local_orders from (" + metrics + ") live" : metrics)
 const orderList =
-  "select o.id,o.order_number,o.roblox_username,o.roblox_id,o.roblox_user_id,o.roblox_display_name,o.roblox_avatar_url,o.roblox_verified,o.roblox_verified_at,o.robux_amount,o.total_price,o.payment_status,o.order_status,o.delivery_notes,o.internal_notes,o.created_at,o.updated_at,coalesce(u.email,'Guest') email,p.transaction_id,p.external_id,p.checked_at,p.approved_at,p.completed_event_at,p.scanned_at,p.expires_at,p.status,p.verified_at,p.provider,(select json_agg(json_build_object('attempt',a.attempt,'provider',a.provider,'cutluy_payment_id',a.cutluy_payment_id,'reference_id',a.reference_id,'amount',a.amount,'currency',a.currency,'payment_status',a.payment_status,'created_at',a.created_at,'expires_at',a.expires_at,'approved_at',a.approved_at,'verified_at',a.verified_at) order by a.attempt desc) from payments a where a.order_id=o.id) attempts,(select json_agg(json_build_object('chat',chat_id,'status',status,'retries',retry_count)) from telegram_notifications where order_id=o.id) notifications" +
+  "select o.id,o.order_number,o.roblox_username,o.roblox_id,o.roblox_user_id,o.roblox_display_name,o.roblox_avatar_url,o.roblox_verified,o.roblox_verified_at,o.robux_amount,o.total_price,o.payment_status,o.order_status,o.delivery_notes,o.internal_notes,o.created_at,o.updated_at,coalesce(u.email,'Guest') email,p.transaction_id,p.external_id,p.checked_at,p.provider_status,p.provider_checked_at," + (local?"p.local_lookup_at,":"") + "p.approved_at,p.completed_event_at,p.scanned_at,p.expires_at,p.status,p.verified_at,p.provider,(select json_agg(json_build_object('attempt',a.attempt,'provider',a.provider,'cutluy_payment_id',a.cutluy_payment_id,'reference_id',a.reference_id,'amount',a.amount,'currency',a.currency,'payment_status',a.payment_status,'created_at',a.created_at,'expires_at',a.expires_at,'approved_at',a.approved_at,'verified_at',a.verified_at) order by a.attempt desc) from payments a where a.order_id=o.id) attempts,(select json_agg(json_build_object('chat',chat_id,'status',status,'retries',retry_count)) from telegram_notifications where order_id=o.id) notifications" +
     join +
     "left join profiles u on u.id=o.user_id where o.id=page.id and not page.local_history"
 const orderFilters = z.object({
@@ -74,7 +73,7 @@ export async function listOrders(query) {
     select row_to_json(live) as item from (${orderList}) live ${details}
   ) d order by page.created_at desc,page.id desc`,
     source,status,payment,search,size+1,((page || 1)-1)*size)
-  const items = rows.slice(0,size).map(row => row.item)
+  const items = rows.slice(0,size).map(({item}) => item.provider==="CUTLUY" ? {...item,verification:paymentEvidence(item)} : item)
   return page ? {items,hasMore:rows.length>size,history} : items
 }
 admin.get("/orders", async (req, res) => res.json(await listOrders(req.query)))
@@ -89,12 +88,13 @@ get(
   "select s.id,s.subject,s.message,s.reply,s.status,s.created_at,coalesce(p.email,'Guest') email from support_tickets s left join profiles p on p.id=s.user_id order by s.created_at desc",
 )
 get("logs", "select * from admin_logs order by created_at desc limit 500")
-admin.get("/telegram/status", async (req, res) =>
+admin.get("/telegram/status", async (req, res) => {
+  const [probe,[state]] = await Promise.all([telegram(),q("select max(received_at) as last_event,(select setting_value from website_settings where setting_key='store') as store from cutluy_events")])
   res.json({
     group: env.TELEGRAM_GROUP_ID || "Unset",
     admins,
     bot: Boolean(env.TELEGRAM_BOT_TOKEN),
-    connection: env.NODE_ENV === "test" ? undefined : await connection(chats),
+    connection: probe.reason, status:probe.status,
     notificationsEnabled,
     deliveries: await q(`select o.order_number, o.roblox_username, o.robux_amount,
         n.chat_id, n.status, n.retry_count, n.sent_at
@@ -102,17 +102,16 @@ admin.get("/telegram/status", async (req, res) =>
       where n.notification_type='PAID'
       order by coalesce(n.sent_at,n.next_try) desc,n.id limit 20`),
     local,
-    checkout: enabled,
+    checkout: enabled && state.store==="open",
     provider: providerName,
-    signedEventAt: providerName === "CUTLUY" && env.CUTLUY_WEBHOOK_MODE !== "supabase"
-      ? lastSignedEventAt : undefined,
+    signedEventAt: providerName === "CUTLUY" ? state.last_event : undefined,
     webhookUrl: providerName === "CUTLUY" ? cutLuyEndpoint(env) : null,
     missing: providerName === "CUTLUY"
       ? [...khqrMissing.filter((name) => name !== "TELEGRAM_BOT_TOKEN"),
           ...(env.TELEGRAM_BOT_TOKEN ? [] : ["TELEGRAM_BOT_TOKEN"])]
       : [],
-  }),
-)
+  })
+})
 admin.put("/orders/:id/status", async (req, res) => {
   const input = z
     .object({

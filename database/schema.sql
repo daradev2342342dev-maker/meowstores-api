@@ -16,5 +16,7 @@ begin;
 \ir migrations/013_payment_attempts_view.sql
 \ir migrations/014_store_fields.sql
 \ir migrations/015_staff_views.sql
+\ir migrations/016_provider_checks.sql
+\ir migrations/017_edge_events.sql
 \ir policies.sql
 commit;

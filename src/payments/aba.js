@@ -47,7 +47,7 @@ export const khqrMissing = Object.entries({
   .filter(([, ready]) => !ready)
   .map(([name]) => name)
 if (!local && !(await khqrSchemaReady()))
-  khqrMissing.push("Supabase migrations 001–007 and RLS")
+  khqrMissing.push("Supabase migrations through 017 and RLS")
 // Only the loopback development server with embedded storage can opt in.
 export const localQr = Boolean(
   local &&
@@ -353,7 +353,7 @@ export async function reconcile(number, force = false) {
              then interval '1 minute'
            when provider='CUTLUY' then interval '2500 milliseconds'
            else interval '5 seconds' end)))
-       returning *`,
+       returning *,checked_at::text as check_stamp`,
     number,
     force,
     localLookup,
@@ -367,6 +367,9 @@ export async function reconcile(number, force = false) {
     return
   if (p.provider === "CUTLUY") {
     ensure(env.CUTLUY_API_KEY, "CutLuy verification unavailable", 503)
+    const [order] = await q("select order_number,total_price from orders where id=$1",p.order_id)
+    ensure(order && p.order_id && p.reference_id === p.transaction_id && p.currency === "USD", "Invalid payment link",409)
+    validateReference(order,p)
     const state = await cutLuyStatus(p, localLookup)
     if (state !== "PENDING") await applyStatus(p, state)
     return
@@ -428,7 +431,7 @@ async function applyStatus(payment, status) {
     if (localLookup && p.provider === "CUTLUY" && status === "PAID")
       await t("update payments set local_lookup_at=now() where id=$1", p.id)
     await t(
-      "update payments set current_attempt=true,status=$1,error_message=case when $1='FAILED' then 'Payment failed at provider' else null end,verified_at=now(),approved_at=coalesce($3,approved_at),qr=null where id=$2",
+      "update payments set current_attempt=true,status=$1,error_message=case when $1='FAILED' then 'Payment failed at provider' else null end,verified_at=case when $1='PAID' then now() else verified_at end,approved_at=coalesce($3,approved_at),qr=null where id=$2",
       status,
       p.id,
       status === "PAID" ? payment.approved_at || null : null,

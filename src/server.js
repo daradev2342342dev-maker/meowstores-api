@@ -477,9 +477,11 @@ router.get("/payments/cutluy/status/:paymentId", async (req, res) => {
   async function readAttempt() {
     const [row] = await q(
       `select p.order_id,p.external_id as payment_id,p.transaction_id as reference_id,
-        p.amount,p.currency,p.payment_status,p.verified_at,p.expires_at,p.current_attempt
+        p.amount,p.currency,p.payment_status,case when p.status='PAID' then p.verified_at end as verified_at,p.expires_at,p.current_attempt,p.provider_checked_at,p.provider_status,(p.completed_event_at is null) as awaiting_webhook
         from payments p join orders o on o.id=p.order_id
-        where p.provider='CUTLUY' and p.external_id=$1 and coalesce(o.access_code_hash,o.guest_key)=$2`,
+        where p.provider='CUTLUY' and p.external_id=$1 and p.amount=o.total_price and p.currency='USD'
+          and p.transaction_id=o.order_number || case when p.attempt=1 then '' else 'R' || p.attempt::text end
+          and coalesce(o.access_code_hash,o.guest_key)=$2`,
       paymentId, req.guest,
     )
     ensure(row, "Payment not found", 404)
@@ -490,7 +492,8 @@ router.get("/payments/cutluy/status/:paymentId", async (req, res) => {
     await reconcile(row.reference_id)
     row = await readAttempt()
   }
-  res.json({...row, status: row.payment_status})
+  res.json({...row, status: row.payment_status, awaiting_webhook:
+    row.payment_status!=="PAID" && row.provider_status==="PAID" && row.awaiting_webhook})
 })
 router.get(["/payments/:id/status", "/orders/:id/status"], async (req, res) => {
   const o = await owned(req)

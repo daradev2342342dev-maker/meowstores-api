@@ -10,6 +10,9 @@ process.env.NODE_ENV = "test"
 process.env.DATABASE_URL = ""
 process.env.TELEGRAM_WEBHOOK_SECRET = "test".repeat(10)
 process.env.TELEGRAM_ADMIN_IDS = "123"
+process.env.TELEGRAM_BOT_TOKEN = ""
+process.env.CUTLUY_API_KEY = ""
+process.env.CUTLUY_WEBHOOK_SECRET = ""
 const { app } = await import("../src/server.js")
 const { q, close, canDeliver, khqrSchemaReady } = await import("../src/db.js")
 const {
@@ -213,6 +216,18 @@ test("API accounts, isolation, permissions, products, unpaid delivery guard and 
   assert.equal((await call("tickets", "GET", null, null, 200, other)).length, 0)
   assert.equal((await call("tickets", "GET", null, null, 200, guest)).length, 1)
   const get = (p) => call(p, "GET", null, a.token)
+  await call("admin/system/health","GET",null,null,401)
+  await call("admin/system/verify-cutluy","POST",{},null,401)
+  const health = await get("admin/system/health")
+  assert.equal(health.cutluy.status,"NOT_CONFIGURED")
+  assert.equal(health.cutluyWebhook.status,"NOT_CONFIGURED")
+  assert.equal(health.database.status,"HEALTHY")
+  assert.equal(health.telegram.status,"NOT_CONNECTED")
+  assert.equal(health.supabase.status,"ERROR")
+  assert.equal(health.checkedAt,(await get("admin/system/health")).checkedAt)
+  assert.equal((await call("admin/system/verify-cutluy","POST",{},a.token,503)).status,"NOT_CONFIGURED")
+  await call("admin/system/verify-cutluy","POST",{status:"PAID"},a.token,400)
+  await call("admin/system/verify-cutluy","POST",{order_id:"00000000-0000-4000-8000-000000000001"},a.token,404)
   assert.equal((await get("admin/dashboard"))[0].customers, 1)
   await call("admin/telegram/status", "GET", null, null, 401)
   assert.deepEqual((await get("admin/telegram/status")).deliveries, [])
@@ -544,7 +559,7 @@ test("Supabase migration with isolated auth and storage schemas and unprivileged
   const { databaseState, installFresh } = await import("../src/setup-lib.js")
   assert.equal(await databaseState(read), "fresh")
   await installFresh(read, (sql) => db.exec(sql))
-  for (const file of ["014_store_fields.sql","015_staff_views.sql"]) {
+  for (const file of ["014_store_fields.sql","015_staff_views.sql","016_provider_checks.sql","017_edge_events.sql"]) {
     await db.exec(readFileSync(new URL("../database/migrations/"+file,import.meta.url),"utf8"))
   }
   await read("select payment_id,attempt_number,status,error_message from payment_attempts limit 0")
@@ -562,6 +577,7 @@ test("Supabase migration with isolated auth and storage schemas and unprivileged
   await assert.rejects(db.query("update profiles set role='admin'"))
   await assert.rejects(db.query("select internal_notes from orders"))
   await assert.rejects(db.query("select * from payments"))
+  await assert.rejects(db.query("select * from cutluy_events"))
   await assert.rejects(db.query("select * from telegram_notifications"))
   await assert.rejects(db.query("select * from meow_private.local_order_history"), /permission denied/)
   await assert.rejects(db.query("select public.receive_cutluy_event('payment.completed','x','x',1,'USD')"), /permission denied/)

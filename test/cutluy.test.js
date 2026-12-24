@@ -191,6 +191,28 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   await tx((t) => createCutLuy(t, current))
   assert.equal(posts, 1)
   assert.deepEqual(await cutLuyCard(p.id), {})
+  const {default:bcrypt} = await import("bcrypt")
+  const email="audit@example.test", password=randomUUID()
+  const [admin]=await q("insert into profiles(email,role) values($1,'admin') returning id",email)
+  await q("insert into credentials values($1,$2)",admin.id,await bcrypt.hash(password,10))
+  const login=await real(new URL("staff/login",apiRoot),{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password}),
+  })
+  assert.equal(login.status,200)
+  const {token}=await login.json()
+  const verify=()=>real(new URL("admin/system/verify-cutluy",apiRoot),{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({order_id:o.id}),
+  })
+  const check=await verify()
+  assert.equal(check.status,200)
+  const detail=await check.json()
+  assert.equal(detail.providerStatus,"SCANNED")
+  assert.equal(detail.verified,false)
+  assert.equal(detail.verifiedAt,null)
+  assert.ok(Date.parse(detail.checkedAt))
+  assert.equal(detail.paymentStatus,"PENDING")
+  assert.equal(detail.external_id,undefined)
   const notify = async (type, body, invalid = false) => {
     const raw = JSON.stringify({ type, data: { payment: body } })
     const r = await real(url, {
@@ -216,12 +238,19 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   payment.status = "expired"
   assert.equal(await notify("payment.expired", payment), 204)
   assert.equal(await notify("payment.expired", payment), 204)
-  assert.equal(gets, 3)
+  assert.equal(gets, 4)
   const providerUrl = new URL("payments/cutluy/status/" + payment.id, apiRoot)
   assert.equal((await real(providerUrl)).status, 403)
   assert.equal((await real(providerUrl, {headers:{"X-Guest-Key":"d".repeat(64)}})).status,404)
   const status = await (await real(providerUrl, {headers:{"X-Guest-Key":guestKey}})).json()
   assert.equal(status.status, "EXPIRED")
+  assert.equal(status.provider_status, "EXPIRED")
+  assert.equal(status.verified_at,null)
+  assert.equal((await q("select verified_at from payments where id=$1",p.id))[0].verified_at,null)
+  assert.ok(status.provider_checked_at)
+  assert.equal((await q("select event_type from cutluy_events where payment_id=$1",p.id)).length,2)
+  const {paymentEvidence}=await import("../src/routes/system.js")
+  assert.equal(paymentEvidence((await q("select * from payments where id=$1",p.id))[0]).verified,false)
   assert.equal(status.reference_id, o.order_number)
   assert.equal(status.qr, undefined)
   assert.equal(
@@ -279,6 +308,10 @@ test("CutLuy isolated scanned and expired lifecycle, replay and status verificat
   const statusUrl = new URL("payments/" + o.id + "/status", apiRoot)
   const guestStatus = async () => (await real(statusUrl, { headers: { "X-Guest-Key": guestKey } })).json()
   assert.equal((await guestStatus()).awaiting_webhook, true)
+  const waiting = await (await verify()).json()
+  assert.equal(waiting.providerStatus,"PAID")
+  assert.equal(waiting.verified,false)
+  assert.match(waiting.reason,/signed completion/)
   assert.equal(await notify("payment.completed", payment, true), 401)
   assert.deepEqual(await claimNotification(q, ["123", "-987"]), [])
   assert.equal(await notify("payment.completed", payment), 204)

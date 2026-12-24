@@ -163,7 +163,7 @@ if (local) {
   await db.exec(
     "create table if not exists local_migrations (name text primary key)",
   )
-  for (const file of ["008_robux_catalog.sql", "009_payment_verification.sql", "014_store_fields.sql"]) {
+  for (const file of ["008_robux_catalog.sql", "009_payment_verification.sql", "014_store_fields.sql", "016_provider_checks.sql"]) {
     await db.transaction(async (t) => {
       const added = await t.query(
         "insert into local_migrations(name) values ($1) on conflict do nothing returning name",
@@ -197,12 +197,12 @@ export const q = query(db),
     local ? db.transaction((t) => fn(query(t))) : db.begin((t) => fn(query(t)))
 export async function khqrSchemaReady(read = q) {
   const [ledger] =
-    await read(`select count(*)=2 and bool_and(relrowsecurity) as protected
-    from pg_class where oid in (to_regclass('public.payments'),to_regclass('public.orders'))`)
+    await read(`select count(*)=3 and bool_and(relrowsecurity) as protected
+    from pg_class where oid in (to_regclass('public.payments'),to_regclass('public.orders'),to_regclass('public.cutluy_events'))`)
   const [columns] =
-    await read(`select count(*)=9 as ready from information_schema.columns
+    await read(`select count(*)=11 as ready from information_schema.columns
     where table_schema='public' and table_name='payments' and column_name in
-    ('current_attempt','external_id','cutluy_payment_id','currency','checkout_url','scanned_at','expires_at','approved_at','completed_event_at')`)
+    ('provider_status','provider_checked_at','current_attempt','external_id','cutluy_payment_id','currency','checkout_url','scanned_at','expires_at','approved_at','completed_event_at')`)
   return ledger.protected && columns.ready
 }
 export const close = () => (local ? db.close() : db.end())
