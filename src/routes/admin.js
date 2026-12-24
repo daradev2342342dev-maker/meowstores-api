@@ -1,3 +1,4 @@
+import { cutLuyEndpoint } from "../payments/webhook-url.js"
 import express from "express"
 import { z } from "zod"
 import { randomUUID } from "node:crypto"
@@ -93,6 +94,7 @@ admin.get("/telegram/status", async (req, res) =>
     local,
     checkout: enabled,
     provider: providerName,
+    webhookUrl: providerName === "CUTLUY" ? cutLuyEndpoint(env) : null,
     missing: providerName === "CUTLUY"
       ? [...khqrMissing.filter((name) => name !== "TELEGRAM_BOT_TOKEN"),
           ...(env.TELEGRAM_BOT_TOKEN ? [] : ["TELEGRAM_BOT_TOKEN"])]

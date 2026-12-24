@@ -36,8 +36,8 @@ export const khqrMissing = Object.entries({
   DATABASE_URL: !local,
   SUPABASE_URL: env.SUPABASE_URL,
   SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
-  CUTLUY_API_KEY: env.CUTLUY_API_KEY,
-  CUTLUY_WEBHOOK_SECRET: env.CUTLUY_WEBHOOK_SECRET,
+  CUTLUY_API_KEY: env.CUTLUY_API_KEY?.trim(),
+  CUTLUY_WEBHOOK_SECRET: env.CUTLUY_WEBHOOK_SECRET?.trim(),
   [env.CUTLUY_WEBHOOK_MODE === "supabase" ? "SUPABASE_URL" : "PUBLIC_API_URL"]: cutLuyEndpoint(env),
   TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN,
   TELEGRAM_ADMIN_IDS: admins.every((x) => /^[1-9]\d*$/.test(x)),
@@ -71,6 +71,8 @@ export function reloadLocalTelegram(settings) {
   env.TELEGRAM_BOT_TOKEN = /^\d+:[\w-]{25,}$/.test(token) ? token : ""
   notificationsEnabled = canNotify()
 }
+if (provider === "cutluy" && env.NODE_ENV === "production" && khqrMissing.length)
+  console.warn("KHQR checkout disabled. Check these settings:", khqrMissing.join(", "))
 export const cutLuyEnabled = localQr || !khqrMissing.length
 export const enabled = provider === "cutluy" ? cutLuyEnabled : abaEnabled
 // Existing sessions must still be checked if checkout or Telegram is offline.

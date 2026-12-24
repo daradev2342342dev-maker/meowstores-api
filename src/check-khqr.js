@@ -38,7 +38,7 @@ requireSetting("PAYMENT_PROVIDER", (x) => x.toLowerCase() === "cutluy")
 requireSetting("CUTLUY_API_URL", (x) => x === "https://cutluy.com")
 requireSetting("DATABASE_URL", (x) => /^postgres(ql)?:\/\//.test(x))
 requireSetting("JWT_SECRET", (x) => x.length >= 32)
-if (env.CUTLUY_WEBHOOK_MODE !== "supabase") requireSetting("PUBLIC_API_URL", httpsOrigin)
+if (env.CUTLUY_WEBHOOK_MODE !== "supabase" && !cutLuyEndpoint(env)) invalid.push("PUBLIC_API_URL")
 requireSetting("SUPABASE_URL", httpsOrigin)
 requireSetting(
   "FRONTEND_URL",

@@ -36,3 +36,10 @@ test("Edge callback authenticates raw bytes and only forwards matching event fie
   assert.equal((await post(event)).status,204)
   assert.deepEqual(writes,[{event_type:event.type,payment_id:"test",reference:"RBX12345",currency_code:"USD",amount_usd:"1.50"}])
 })
+
+test("Render webhook uses its HTTPS origin when PUBLIC_API_URL is blank", () => {
+  const env = {PUBLIC_API_URL:"", RENDER_EXTERNAL_URL:"https://shop.onrender.com/"}
+  assert.equal(cutLuyEndpoint(env), "https://shop.onrender.com/api/webhooks/cutluy")
+  assert.equal(cutLuyEndpoint({...env, PUBLIC_API_URL:"http://invalid.example"}), null)
+  assert.equal(cutLuyEndpoint({...env, CUTLUY_WEBHOOK_MODE:"supabase"}), null)
+})
